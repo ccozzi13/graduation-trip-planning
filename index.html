@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chicago Flight Radius</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one big zoomable Mercator map, with a full-width city list below that follows the map view. */
+:root{
+  --bg:#F2F5F7; --card:#FFFFFF; --ink:#13202B; --muted:#586977; --line:#D5DDE4;
+  --ocean:#D9E5EE; --land:#F8F9F6; --border:#B4C2CD; --grat:#C6D4DE; --chip:rgba(255,255,255,.88);
+  --t5:#0C8B76; --t10:#B87208; --t15:#D0452A; --home:#15253A;
+  --font-display:'Fraunces',Georgia,serif; --font-body:'Figtree',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0A1117; --card:#111B24; --ink:#E6EDF2; --muted:#92A3B1; --line:#233341;
+    --ocean:#0D1923; --land:#1A2A37; --border:#2E4353; --grat:#15232E; --chip:rgba(17,27,36,.88);
+    --t5:#33C6AA; --t10:#EBA636; --t15:#F4755A; --home:#E9F0F6;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0A1117; --card:#111B24; --ink:#E6EDF2; --muted:#92A3B1; --line:#233341;
+  --ocean:#0D1923; --land:#1A2A37; --border:#2E4353; --grat:#15232E; --chip:rgba(17,27,36,.88);
+  --t5:#33C6AA; --t10:#EBA636; --t15:#F4755A; --home:#E9F0F6;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3{text-wrap:balance;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1320px;margin:0 auto;padding:32px 20px 64px}
+header h1{font-family:var(--font-display);font-weight:600;font-size:clamp(34px,5vw,54px);line-height:1.04;letter-spacing:-.01em}
+header p{margin:12px 0 0;max-width:64ch;color:var(--muted);font-size:17px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:20px 0 18px;font-size:14px;color:var(--ink)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{display:inline-block;width:22px;height:4px;border-radius:2px}
+.legend .home{width:12px;height:12px;border-radius:50%;background:var(--home)}
+</style>
+<div class="wrap">
+<header>
+  <h1>Chicago Flight Radius</h1>
+  <p>Estimated flight time from Chicago to <span id="ncity">300</span> places for a 7-day graduation trip. Each curve marks where a flight of 5, 10 or 15 hours would land. More cities appear as you zoom in.</p>
+  <div class="legend" aria-label="Legend">
+    <span><i style="background:var(--t5)"></i>Within 5 hours</span>
+    <span><i style="background:var(--t10)"></i>5 to 10 hours</span>
+    <span><i style="background:var(--t15)"></i>10 to 15 hours</span>
+    <span><b class="home"></b>Chicago</span>
+  </div>
+</header>
+
+<style>
+.mapcard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.mapcard svg{cursor:grab}
+.mapcard svg:active{cursor:grabbing}
+.ctrl{position:absolute;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:calc(100% - 24px)}
+.ctrl button{font:500 13px var(--font-body);color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;backdrop-filter:blur(4px)}
+.ctrl button:hover{border-color:var(--muted)}
+.ctrl button:focus-visible,.row:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
+.hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--chip);padding:3px 8px;border-radius:6px}
+.err{padding:40px;color:var(--muted);text-align:center}
+@media (max-width:700px){
+  .wrap{padding:20px 14px 48px}
+  .ctrl{position:static;max-width:none;justify-content:flex-start;padding:10px 12px 4px;border-top:1px solid var(--line)}
+  .hint{position:static;display:block;background:none;padding:6px 12px 12px}
+  .lhead h2{font-size:21px}
+  .legend{gap:8px 16px;font-size:13px}
+}
+@media (pointer:coarse){
+  .mapcard svg{touch-action:none!important}
+  .ctrl button{padding:10px 14px}
+  .pager button{padding:10px 16px}
+  tr.row td{padding-top:12px;padding-bottom:12px}
+}
+@media (max-width:520px){.rg,.rh{display:none}}
+.ocean{fill:var(--ocean)}
+.land{fill:var(--land);stroke:var(--border);stroke-width:.6;vector-effect:non-scaling-stroke}
+.grat{fill:none;stroke:var(--grat);stroke-width:.6;vector-effect:non-scaling-stroke}
+.ring{fill:none;stroke-width:2.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.r5{stroke:var(--t5)} .r10{stroke:var(--t10)} .r15{stroke:var(--t15)}
+.dot.b5{fill:var(--t5)} .dot.b10{fill:var(--t10)} .dot.b15{fill:var(--t15)}
+.home{fill:var(--home)}
+.homering{fill:none;stroke:var(--home)}
+.chip{fill:var(--chip)}
+.pill{fill:var(--card)}
+.pill.r5{stroke:var(--t5)} .pill.r10{stroke:var(--t10)} .pill.r15{stroke:var(--t15)}
+.pt{font-weight:600}
+.pt.r5{fill:var(--t5);stroke:none} .pt.r10{fill:var(--t10);stroke:none} .pt.r15{fill:var(--t15);stroke:none}
+svg text{font-family:var(--font-body)}
+.pop{transform-box:fill-box;transform-origin:center;animation:pop .42s cubic-bezier(.2,.9,.3,1.3) both}
+@keyframes pop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}
+.nm{fill:var(--ink);font-weight:600}
+.hr{fill:var(--muted)}
+</style>
+<section class="mapcard" id="worldcard" aria-label="World map of flight times from Chicago">
+  <div id="world"></div>
+  <div class="ctrl">
+    <button type="button" id="zWorld">World</button>
+    <button type="button" id="zNA">North America</button>
+    <button type="button" id="zCA">Central America and Caribbean</button>
+    <button type="button" id="zSA">South America</button>
+    <button type="button" id="zEu">Europe</button>
+    <button type="button" id="zIn" aria-label="Zoom in">+</button>
+    <button type="button" id="zOut" aria-label="Zoom out">&minus;</button>
+  </div>
+  <div class="hint">Zoom in to reveal more cities. Drag to pan, pinch or Ctrl-scroll to zoom.</div>
+</section>
+
+<style>
+.listcard{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.lhead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;padding:16px 20px 12px}
+.lhead h2{font-family:var(--font-display);font-weight:600;font-size:24px}
+.lhead span{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tw{padding:0 8px 10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{position:sticky;top:0;z-index:2;background:var(--card);text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line)}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:6px;align-items:center;font:inherit;color:var(--ink)}
+th button:focus-visible{outline:2px solid var(--t5);outline-offset:3px}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.row{cursor:pointer}
+tr.row:hover td,tr.row.on td{background:var(--bg)}
+tr.row.sel td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
+tr.row:focus-visible{outline:2px solid var(--t5);outline-offset:-2px}
+.cn{font-weight:600}
+.cn small{font-weight:400;color:var(--muted);font-size:13px;margin-left:6px}
+.dm{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:9px;border:2px solid;box-sizing:border-box;vertical-align:-1px}
+.dm.b5{border-color:var(--t5)} .dm.b5.on{background:var(--t5)}
+.dm.b10{border-color:var(--t10)} .dm.b10.on{background:var(--t10)}
+.dm.b15{border-color:var(--t15)} .dm.b15.on{background:var(--t15)}
+.rg{white-space:nowrap;font-weight:500}
+.rg.b5{color:var(--t5)} .rg.b10{color:var(--t10)} .rg.b15{color:var(--t15)}
+.why{color:var(--muted)}
+.empty{padding:20px;color:var(--muted)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 12px 4px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pager button{font:500 13px var(--font-body);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+.pager button:hover{border-color:var(--muted)}
+.pager button.off{opacity:.4;cursor:default}
+.pager button:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
+@media (max-width:760px){.why,.wh{display:none}}
+</style>
+<section class="listcard" aria-label="Cities in view">
+  <div class="lhead"><h2>Cities in view</h2><span id="count"></span></div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>City</th><th class="num"><button type="button" id="sortd" aria-label="Sort by distance">Distance <span id="arr">&uarr;</span></button></th><th class="num">Flight time</th><th class="rh">Ring</th><th class="wh">Why go</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div class="pager">
+      <button type="button" id="pgprev">&larr; Previous</button>
+      <span id="pgtxt"></span>
+      <button type="button" id="pgnext">Next &rarr;</button>
+    </div>
+  </div>
+</section>
+
+<style>
+.note{margin-top:28px;max-width:78ch;font-size:14px;color:var(--muted)}
+.note b{color:var(--ink);font-weight:600}
+</style>
+<p class="note" id="note"></p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+(function(){
+var R=6371,SPEED=830,OVH=0.75,CHI=[-87.63,41.88];
+var COARSE=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
+var NARROW=window.innerWidth<720;
+var RINGS=[{h:5,k:'r5'},{h:10,k:'r10'},{h:15,k:'r15'}];
+var CITIES=[
+ {n:'Cancun',c:'Mexico',lo:-86.85,la:21.16,w:'Beaches and Mayan ruins'},
+ {n:'Mexico City',c:'Mexico',lo:-99.13,la:19.43,w:'Food, museums and pyramids'},
+ {n:'San José',c:'Costa Rica',lo:-84.08,la:9.93,w:'Rainforest, volcanoes and zip-lining'},
+ {n:'Vancouver',c:'Canada',lo:-123.12,la:49.28,w:'Mountains and ocean, Whistler nearby'},
+ {n:'San Juan',c:'Puerto Rico',lo:-66.1,la:18.47,w:'Beach, old city and rainforest, no passport needed'},
+ {n:'Anchorage',c:'Alaska',lo:-149.9,la:61.22,w:'Glaciers, wildlife and hiking'},
+ {n:'Reykjavik',c:'Iceland',lo:-21.94,la:64.15,w:'Waterfalls and hot springs'},
+ {n:'Lima',c:'Peru',lo:-77.04,la:-12.05,w:'Food, plus Machu Picchu nearby'},
+ {n:'Honolulu',c:'Hawaii',lo:-157.86,la:21.31,w:'Surf, hiking and beaches, no passport needed'},
+ {n:'London',c:'England',lo:-0.13,la:51.51,w:'Theatre, museums and easy English'},
+ {n:'Lisbon',c:'Portugal',lo:-9.14,la:38.72,w:'Walkable and affordable, Sintra nearby'},
+ {n:'Paris',c:'France',lo:2.35,la:48.86,w:'The classic first Europe trip'},
+ {n:'Dublin',c:'Ireland',lo:-6.26,la:53.35,w:'Cliffs of Moher, a gentle first international trip'},
+ {n:'Barcelona',c:'Spain',lo:2.17,la:41.39,w:'Beach, architecture and food'},
+ {n:'Rome',c:'Italy',lo:12.5,la:41.9,w:'Ancient sites and food'},
+ {n:'Edinburgh',c:'Scotland',lo:-3.19,la:55.95,w:'Castle, old town and the Highlands'},
+ {n:'Amsterdam',c:'Netherlands',lo:4.9,la:52.37,w:'Canals, museums and bikes'},
+ {n:'Copenhagen',c:'Denmark',lo:12.57,la:55.68,w:'Nordic design, food and Tivoli'},
+ {n:'Prague',c:'Czechia',lo:14.42,la:50.08,w:'Fairytale old town, budget friendly'},
+ {n:'Athens',c:'Greece',lo:23.73,la:37.98,w:'History, plus ferries to the islands'},
+ {n:'Rio de Janeiro',c:'Brazil',lo:-43.17,la:-22.91,w:'Beaches, mountains and city life'},
+ {n:'Cairo',c:'Egypt',lo:31.24,la:30.04,w:'The pyramids and the Nile'},
+ {n:'Tokyo',c:'Japan',lo:139.69,la:35.69,w:'A safe, exciting first Asia trip'},
+ {n:'Seoul',c:'South Korea',lo:126.98,la:37.57,w:'Food, shopping and palaces'},
+ {n:'Buenos Aires',c:'Argentina',lo:-58.38,la:-34.6,w:'Tango, steak and wine, Patagonia nearby'},
+ {n:'New York',c:'USA',lo:-74.01,la:40.71,z:1.5,w:'Broadway, museums and food on every block'},
+ {n:'San Francisco',c:'USA',lo:-122.42,la:37.77,z:1.5,w:'Bridges, hills and Muir Woods nearby'},
+ {n:'Miami',c:'USA',lo:-80.19,la:25.76,z:1.5,w:'Beaches, nightlife and the Everglades'},
+ {n:'Seattle',c:'USA',lo:-122.33,la:47.61,z:1.5,w:'Mountains, water and coffee, Olympic park nearby'},
+ {n:'Madrid',c:'Spain',lo:-3.7,la:40.42,z:1.5,w:'Art, late dinners and day trips to Toledo'},
+ {n:'Berlin',c:'Germany',lo:13.4,la:52.52,z:1.5,w:'History, music and a big creative scene'},
+ {n:'Bogotá',c:'Colombia',lo:-74.07,la:4.71,z:1.5,w:'Mountain city with museums, food and coffee country'},
+ {n:'Maui',c:'Hawaii',lo:-156.47,la:20.89,z:1.5,w:'Road to Hana, snorkeling and sunrise on Haleakala'},
+ {n:'New Orleans',c:'USA',lo:-90.07,la:29.95,z:2.5,w:'Live music, food and the French Quarter'},
+ {n:'Montreal',c:'Canada',lo:-73.57,la:45.5,z:2.5,w:'French-speaking city, cafes and festivals'},
+ {n:'Los Cabos',c:'Mexico',lo:-109.91,la:22.89,z:2.5,w:'Desert meets ocean, whale watching and surf'},
+ {n:'Vienna',c:'Austria',lo:16.37,la:48.21,z:2.5,w:'Palaces, coffeehouses and classical music'},
+ {n:'Zurich',c:'Switzerland',lo:8.54,la:47.38,z:2.5,w:'Lakes and Alps within an hour by train'},
+ {n:'Oslo',c:'Norway',lo:10.75,la:59.91,z:2.5,w:'Fjords, museums and outdoor life'},
+ {n:'Cartagena',c:'Colombia',lo:-75.48,la:10.39,z:2.5,w:'Walled old town and Caribbean islands'},
+ {n:'Panama City',c:'Panama',lo:-79.52,la:8.98,z:2.5,w:'The canal, rainforest and island hopping'},
+ {n:'Nassau',c:'Bahamas',lo:-77.36,la:25.05,z:4,w:'Clear water and a short, easy flight'},
+ {n:'Montego Bay',c:'Jamaica',lo:-77.92,la:18.47,z:4,w:'Beaches, reggae and waterfalls'},
+ {n:'Puerto Vallarta',c:'Mexico',lo:-105.23,la:20.65,z:4,w:'Beach town with a walkable old center and jungle hikes'},
+ {n:'Punta Cana',c:'Dominican Republic',lo:-68.4,la:18.58,z:4,w:'Resort beaches and easy relaxation'},
+ {n:'Stockholm',c:'Sweden',lo:18.07,la:59.33,z:4,w:'Islands, old town and the archipelago by boat'},
+ {n:'Ponta Delgada',c:'Azores',lo:-25.67,la:37.74,z:4,w:'Volcanic lakes, hot springs and hiking'},
+ {n:'Aruba',c:'Aruba',lo:-70.03,la:12.52,z:4,w:'Dry, sunny and calm beaches'},
+ {n:'Quito',c:'Ecuador',lo:-78.47,la:-0.18,z:4,w:'Andes old town, with the Galapagos as an add-on'},
+ {n:'Florence',c:'Italy',lo:11.26,la:43.77,z:4,w:'Renaissance art and Tuscan day trips'},
+  {n:"Los Angeles",c:"USA",lo:-118.24,la:34.05,z:1.5,w:"Beaches, hiking and a big food scene"},
+  {n:"Boston",c:"USA",lo:-71.06,la:42.36,z:1.5,w:"History, universities and the harbor"},
+  {n:"Washington DC",c:"USA",lo:-77.04,la:38.91,z:1.5,w:"Free museums and monuments"},
+  {n:"Toronto",c:"Canada",lo:-79.38,la:43.65,z:1.5,w:"Easy first trip abroad with Niagara close by"},
+  {n:"Denver",c:"USA",lo:-104.99,la:39.74,z:1.5,w:"Rocky Mountain hiking and breweries"},
+  {n:"Orlando",c:"USA",lo:-81.38,la:28.54,z:1.5,w:"Theme parks and nearby beaches"},
+  {n:"Munich",c:"Germany",lo:11.58,la:48.14,z:1.5,w:"Beer halls, Bavarian Alps and castles"},
+  {n:"Medellín",c:"Colombia",lo:-75.56,la:6.25,z:1.5,w:"Spring-like climate, culture and mountain views"},
+  {n:"Las Vegas",c:"USA",lo:-115.14,la:36.17,z:2.5,w:"Shows, plus Grand Canyon and Zion day trips"},
+  {n:"San Diego",c:"USA",lo:-117.16,la:32.72,z:2.5,w:"Beaches, zoo and easy weather"},
+  {n:"Austin",c:"USA",lo:-97.74,la:30.27,z:2.5,w:"Live music, tacos and Hill Country"},
+  {n:"Nashville",c:"USA",lo:-86.78,la:36.16,z:2.5,w:"Live music and southern food"},
+  {n:"Portland",c:"USA",lo:-122.68,la:45.52,z:2.5,w:"Food carts, forests and the coast"},
+  {n:"Tulum",c:"Mexico",lo:-87.47,la:20.21,z:2.5,w:"Beach, cenotes and ruins on the sea"},
+  {n:"Oaxaca",c:"Mexico",lo:-96.72,la:17.07,z:2.5,w:"Mezcal, markets and mole"},
+  {n:"Cusco",c:"Peru",lo:-71.97,la:-13.53,z:2.5,w:"Gateway to Machu Picchu and the Sacred Valley"},
+  {n:"Milan",c:"Italy",lo:9.19,la:45.46,z:2.5,w:"Fashion, the Duomo and day trips to Lake Como"},
+  {n:"Budapest",c:"Hungary",lo:19.04,la:47.5,z:2.5,w:"Thermal baths and Danube views, budget friendly"},
+  {n:"Venice",c:"Italy",lo:12.32,la:45.44,z:2.5,w:"Canals, islands and glassmaking"},
+  {n:"Nice",c:"France",lo:7.27,la:43.7,z:2.5,w:"Riviera beaches and Monaco nearby"},
+  {n:"Helsinki",c:"Finland",lo:24.94,la:60.17,z:2.5,w:"Design, saunas and the Baltic"},
+  {n:"Manchester",c:"England",lo:-2.24,la:53.48,z:2.5,w:"Music, football and the Peak District"},
+  {n:"Charleston",c:"USA",lo:-79.93,la:32.78,z:4,w:"Historic streets, food and nearby beaches"},
+  {n:"Quebec City",c:"Canada",lo:-71.21,la:46.81,z:4,w:"A walled French city in North America"},
+  {n:"Halifax",c:"Canada",lo:-63.58,la:44.65,z:4,w:"Harbor town with Peggy's Cove nearby"},
+  {n:"Banff",c:"Canada",lo:-115.57,la:51.18,z:4,w:"Turquoise lakes and Rocky Mountain trails"},
+  {n:"Jackson Hole",c:"USA",lo:-110.76,la:43.48,z:4,w:"Grand Teton and Yellowstone access"},
+  {n:"Key West",c:"USA",lo:-81.78,la:24.56,z:4,w:"Snorkeling, sunsets and island life"},
+  {n:"Phoenix",c:"USA",lo:-112.07,la:33.45,z:4,w:"Desert hikes and Sedona day trips"},
+  {n:"Santa Fe",c:"USA",lo:-105.94,la:35.69,z:4,w:"Adobe art town with mountain trails"},
+  {n:"Guadalajara",c:"Mexico",lo:-103.35,la:20.67,z:4,w:"Mariachi, tequila country and markets"},
+  {n:"San Miguel de Allende",c:"Mexico",lo:-100.74,la:20.91,z:4,w:"Colonial streets, art and rooftop bars"},
+  {n:"Belize City",c:"Belize",lo:-88.2,la:17.5,z:4,w:"Barrier reef diving and jungle ruins"},
+  {n:"Antigua Guatemala",c:"Guatemala",lo:-90.73,la:14.56,z:4,w:"Volcano hikes and cobbled streets"},
+  {n:"Grand Cayman",c:"Cayman Islands",lo:-81.37,la:19.29,z:4,w:"Famed reef snorkeling and Seven Mile Beach"},
+  {n:"Providenciales",c:"Turks and Caicos",lo:-72.27,la:21.77,z:4,w:"Some of the clearest water anywhere"},
+  {n:"Barbados",c:"Barbados",lo:-59.61,la:13.1,z:4,w:"Beaches, rum and a lively coast"},
+  {n:"Santo Domingo",c:"Dominican Republic",lo:-69.93,la:18.49,z:4,w:"The oldest colonial city in the Americas"},
+  {n:"Curaçao",c:"Curaçao",lo:-68.93,la:12.12,z:4,w:"Colorful harbor town and coves for snorkeling"},
+  {n:"Hamburg",c:"Germany",lo:9.99,la:53.55,z:4,w:"Harbor city, music and canals"},
+  {n:"Porto",c:"Portugal",lo:-8.61,la:41.15,z:4,w:"Riverside old town and port wine"},
+  {n:"Seville",c:"Spain",lo:-5.99,la:37.39,z:4,w:"Flamenco, palaces and tapas"},
+  {n:"Bruges",c:"Belgium",lo:3.22,la:51.21,z:6,w:"Medieval canals and Belgian chocolate"},
+  {n:"Glasgow",c:"Scotland",lo:-4.25,la:55.86,z:6,w:"Music, street art and Loch Lomond"},
+  {n:"Geneva",c:"Switzerland",lo:6.14,la:46.2,z:6,w:"Lake views with Chamonix and the Alps close"},
+  {n:"Salzburg",c:"Austria",lo:13.04,la:47.8,z:6,w:"Music city beside the Alps"},
+  {n:"Roatán",c:"Honduras",lo:-86.53,la:16.32,z:6,w:"Low-cost diving on the reef"},
+  {n:"Liberia",c:"Costa Rica",lo:-85.44,la:10.64,z:6,w:"Pacific beaches and volcano trails"},
+  {n:"Granada, Nicaragua",c:"Nicaragua",lo:-85.96,la:11.93,z:6,w:"Colonial lakeside town with volcano hikes"},
+  {n:"St. Lucia",c:"St. Lucia",lo:-60.99,la:14.01,z:6,w:"Twin peaks, rainforest and beaches"},
+  {n:"St. Martin",c:"St. Martin",lo:-63.05,la:18.07,z:6,w:"Two nations, beaches and French food"},
+  {n:"Antigua",c:"Antigua and Barbuda",lo:-61.85,la:17.12,z:6,w:"A beach for nearly every day of the year"},
+  {n:"Galway",c:"Ireland",lo:-9.06,la:53.27,z:6,w:"Music, pubs and the Wild Atlantic Way"},
+  {n:"Bergen",c:"Norway",lo:5.32,la:60.39,z:6,w:"Gateway to the fjords"},
+  {n:"Tallinn",c:"Estonia",lo:24.75,la:59.44,z:6,w:"Medieval old town on the Baltic"},
+  {n:"Riga",c:"Latvia",lo:24.11,la:56.95,z:6,w:"Art nouveau streets and a lively old town"},
+  {n:"Krakow",c:"Poland",lo:19.94,la:50.06,z:6,w:"Old town, history and food at a low cost"},
+  {n:"Warsaw",c:"Poland",lo:21.01,la:52.23,z:6,w:"Rebuilt old town and museums"},
+  {n:"Mallorca",c:"Spain",lo:2.65,la:39.57,z:6,w:"Coves, cycling and mountain villages"},
+  {n:"Marseille",c:"France",lo:5.37,la:43.3,z:6,w:"Port city with Calanques hikes nearby"},
+  {n:"Bordeaux",c:"France",lo:-0.58,la:44.84,z:6,w:"Wine country and Atlantic beaches"},
+  {n:"Victoria",c:"Canada",lo:-123.37,la:48.43,z:6,w:"Garden city with whale watching"},
+  {n:"Madeira",c:"Portugal",lo:-16.91,la:32.65,z:6,w:"Levada hikes and ocean cliffs"},
+  {n:"Tenerife",c:"Spain",lo:-16.25,la:28.46,z:6,w:"A volcano, beaches and sunny winters"},
+  {n:"Bermuda",c:"Bermuda",lo:-64.78,la:32.3,z:6,w:"Pink sand beaches and clear water"},
+  {n:"Nuuk",c:"Greenland",lo:-51.72,la:64.18,z:6,w:"Icebergs and fjords at the edge of the Arctic"},
+  {n:"Tórshavn",c:"Faroe Islands",lo:-6.77,la:62.01,z:6,w:"Dramatic cliffs and grass-roofed villages"},
+  {n:"Juneau",c:"Alaska",lo:-134.42,la:58.3,z:6,w:"Glaciers and whale watching"},
+  {n:"Fairbanks",c:"Alaska",lo:-147.72,la:64.84,z:6,w:"Northern lights and hot springs"},
+  {n:"Kona",c:"Hawaii",lo:-155.99,la:19.64,z:6,w:"Volcanoes, coffee farms and manta ray swims"},
+  {n:"Kauai",c:"Hawaii",lo:-159.37,la:21.98,z:6,w:"Waterfalls and the Na Pali coast"},
+  {n:"Lyon",c:"France",lo:4.84,la:45.76,z:6,w:"France's food capital"},
+  {n:"Valencia",c:"Spain",lo:-0.38,la:39.47,z:6,w:"Beaches, paella and modern architecture"},
+  {n:"Cork",c:"Ireland",lo:-8.47,la:51.9,z:6,w:"Food markets and the Ring of Kerry"},
+  {n:"Salt Lake City",c:"USA",lo:-111.89,la:40.76,z:6,w:"Skiing and the national parks of Utah"},
+  {n:"Atlanta",c:"USA",lo:-84.39,la:33.75,z:8,w:"Southern food, history and a busy arts scene"},
+  {n:"Dallas",c:"USA",lo:-96.8,la:32.78,z:8,w:"Museums, barbecue and big-city energy"},
+  {n:"Houston",c:"USA",lo:-95.37,la:29.76,z:8,w:"Space center, food and Galveston beaches nearby"},
+  {n:"Minneapolis",c:"USA",lo:-93.27,la:44.98,z:8,w:"Lakes, bike paths and a strong music scene"},
+  {n:"Philadelphia",c:"USA",lo:-75.17,la:39.95,z:8,w:"Revolutionary history and cheesesteaks"},
+  {n:"Pittsburgh",c:"USA",lo:-79.99,la:40.44,z:8,w:"Bridges, museums and Fallingwater nearby"},
+  {n:"Detroit",c:"USA",lo:-83.05,la:42.33,z:8,w:"Motown, art and a comeback downtown"},
+  {n:"St. Louis",c:"USA",lo:-90.2,la:38.63,z:8,w:"The Arch, ballpark and riverfront"},
+  {n:"Kansas City",c:"USA",lo:-94.58,la:39.1,z:8,w:"Barbecue, jazz and fountains"},
+  {n:"Calgary",c:"Canada",lo:-114.07,la:51.05,z:8,w:"Stampede town and the gateway to the Rockies"},
+  {n:"Ottawa",c:"Canada",lo:-75.7,la:45.42,z:8,w:"Museums and a canal that freezes into a rink"},
+  {n:"Monterrey",c:"Mexico",lo:-100.32,la:25.69,z:8,w:"Mountain city with canyons and good food"},
+  {n:"Mérida",c:"Mexico",lo:-89.62,la:20.97,z:8,w:"Colonial center and cenotes nearby"},
+  {n:"Brussels",c:"Belgium",lo:4.35,la:50.85,z:8,w:"Chocolate, waffles and Grand Place"},
+  {n:"Frankfurt",c:"Germany",lo:8.68,la:50.11,z:8,w:"Skyline, museums and Rhine valley trips"},
+  {n:"Cologne",c:"Germany",lo:6.96,la:50.94,z:8,w:"Cathedral and a long Rhine riverfront"},
+  {n:"Stuttgart",c:"Germany",lo:9.18,la:48.78,z:8,w:"Car museums and nearby vineyards"},
+  {n:"Birmingham",c:"England",lo:-1.89,la:52.49,z:8,w:"Canals, food and Cadbury World"},
+  {n:"Liverpool",c:"England",lo:-2.98,la:53.41,z:8,w:"Beatles history, docks and football"},
+  {n:"Gothenburg",c:"Sweden",lo:11.97,la:57.71,z:8,w:"Seafood, canals and the west coast islands"},
+  {n:"Trondheim",c:"Norway",lo:10.4,la:63.43,z:8,w:"Cathedral town on the fjord"},
+  {n:"Panajachel",c:"Guatemala",lo:-91.16,la:14.74,z:8,w:"Lake Atitlán with volcano views"},
+  {n:"Guatemala City",c:"Guatemala",lo:-90.51,la:14.63,z:8,w:"Museums and a base for the highlands"},
+  {n:"San Salvador",c:"El Salvador",lo:-89.19,la:13.69,z:8,w:"Volcano hikes and Pacific surf nearby"},
+  {n:"Kingston",c:"Jamaica",lo:-76.79,la:17.97,z:8,w:"Reggae history and the Blue Mountains"},
+  {n:"Port of Spain",c:"Trinidad",lo:-61.51,la:10.66,z:8,w:"Carnival, street food and steelpan music"},
+  {n:"Caracas",c:"Venezuela",lo:-66.9,la:10.48,z:8,w:"Mountain-framed capital near the coast"},
+  {n:"Cali",c:"Colombia",lo:-76.53,la:3.45,z:8,w:"Salsa capital of the world"},
+  {n:"Guayaquil",c:"Ecuador",lo:-79.89,la:-2.19,z:8,w:"Waterfront city and a gateway to the Galapagos"},
+  {n:"Fort-de-France",c:"Martinique",lo:-61.07,la:14.61,z:8,w:"French Caribbean food and volcano hikes"},
+  {n:"Pointe-à-Pitre",c:"Guadeloupe",lo:-61.53,la:16.24,z:8,w:"Beaches and rainforest trails"},
+  {n:"Hilo",c:"Hawaii",lo:-155.08,la:19.72,z:8,w:"Volcanoes National Park and waterfalls"},
+  {n:"Seward",c:"Alaska",lo:-149.44,la:60.1,z:8,w:"Kenai Fjords boat trips and glaciers"},
+  {n:"Denali Park",c:"Alaska",lo:-148.91,la:63.73,z:8,w:"North America's tallest peak and wildlife"},
+  {n:"Sitka",c:"Alaska",lo:-135.33,la:57.05,z:8,w:"Island town with whales and Russian history"},
+  {n:"Savannah",c:"USA",lo:-81.09,la:32.08,z:12,w:"Oak-lined squares and coastal history"},
+  {n:"Asheville",c:"USA",lo:-82.55,la:35.6,z:12,w:"Blue Ridge hiking, breweries and Biltmore"},
+  {n:"Memphis",c:"USA",lo:-90.05,la:35.15,z:12,w:"Blues, barbecue and Graceland"},
+  {n:"San Antonio",c:"USA",lo:-98.49,la:29.42,z:12,w:"The Alamo and the River Walk"},
+  {n:"Albuquerque",c:"USA",lo:-106.65,la:35.08,z:12,w:"Balloon rides and desert mountains"},
+  {n:"Sedona",c:"USA",lo:-111.76,la:34.87,z:12,w:"Red rock hikes and sunsets"},
+  {n:"Tucson",c:"USA",lo:-110.97,la:32.22,z:12,w:"Saguaro cactus forests and mountain trails"},
+  {n:"Palm Springs",c:"USA",lo:-116.55,la:33.83,z:12,w:"Desert resorts and Joshua Tree nearby"},
+  {n:"Santa Barbara",c:"USA",lo:-119.7,la:34.42,z:12,w:"Beaches, wine country and mission architecture"},
+  {n:"Monterey",c:"USA",lo:-121.89,la:36.6,z:12,w:"Aquarium, sea otters and Big Sur"},
+  {n:"Napa",c:"USA",lo:-122.29,la:38.3,z:12,w:"Wine country"},
+  {n:"Lake Tahoe",c:"USA",lo:-119.98,la:38.94,z:12,w:"Alpine lake for swimming, hiking and skiing"},
+  {n:"Yosemite Valley",c:"USA",lo:-119.6,la:37.74,z:12,w:"Granite cliffs and giant waterfalls"},
+  {n:"Grand Canyon Village",c:"USA",lo:-112.14,la:36.06,z:12,w:"The rim, the river and the sunsets"},
+  {n:"Zion",c:"USA",lo:-112.99,la:37.2,z:12,w:"Slot canyons and river hikes"},
+  {n:"Moab",c:"USA",lo:-109.55,la:38.57,z:12,w:"Arches, canyons and mountain biking"},
+  {n:"Aspen",c:"USA",lo:-106.82,la:39.19,z:12,w:"Skiing and summer mountain trails"},
+  {n:"Bozeman",c:"USA",lo:-111.04,la:45.68,z:12,w:"A base for Yellowstone and the Absaroka range"},
+  {n:"Boise",c:"USA",lo:-116.2,la:43.62,z:12,w:"River floating and nearby hot springs"},
+  {n:"West Glacier",c:"USA",lo:-113.98,la:48.5,z:12,w:"Going-to-the-Sun Road and alpine lakes"},
+  {n:"Bar Harbor",c:"USA",lo:-68.2,la:44.39,z:12,w:"Acadia coast, lobster and sunrise on Cadillac Mountain"},
+  {n:"Portland, Maine",c:"USA",lo:-70.26,la:43.66,z:12,w:"Lobster rolls, lighthouses and harbor islands"},
+  {n:"Burlington",c:"USA",lo:-73.21,la:44.48,z:12,w:"Lake Champlain and Green Mountain trips"},
+  {n:"Provincetown",c:"USA",lo:-70.19,la:42.05,z:12,w:"Cape Cod beaches and whale watching"},
+  {n:"Newport",c:"USA",lo:-71.31,la:41.49,z:12,w:"Gilded Age mansions and cliff walks"},
+  {n:"Baltimore",c:"USA",lo:-76.61,la:39.29,z:12,w:"Inner Harbor and crab cakes"},
+  {n:"Raleigh",c:"USA",lo:-78.64,la:35.78,z:12,w:"Research triangle, food and the Outer Banks nearby"},
+  {n:"Tampa",c:"USA",lo:-82.46,la:27.95,z:12,w:"Gulf beaches and Cuban food"},
+  {n:"Naples",c:"USA",lo:-81.79,la:26.14,z:12,w:"Calm Gulf beaches and the Everglades"},
+  {n:"Charlotte",c:"USA",lo:-80.84,la:35.23,z:12,w:"Food, racing and the Blue Ridge nearby"},
+  {n:"Louisville",c:"USA",lo:-85.76,la:38.25,z:12,w:"Bourbon trail and Churchill Downs"},
+  {n:"Mackinac Island",c:"USA",lo:-84.62,la:45.85,z:12,w:"Car-free island with fudge and bike loops"},
+  {n:"Madison",c:"USA",lo:-89.4,la:43.07,z:12,w:"Lakes, farmers market and a lively campus"},
+  {n:"Duluth",c:"USA",lo:-92.1,la:46.79,z:12,w:"Lake Superior shoreline and waterfalls"},
+  {n:"Banff Lake Louise",c:"Canada",lo:-116.18,la:51.42,z:12,w:"The famous turquoise lake"},
+  {n:"Edmonton",c:"Canada",lo:-113.49,la:53.55,z:12,w:"Festivals and the gateway to Jasper"},
+  {n:"Jasper",c:"Canada",lo:-118.08,la:52.87,z:12,w:"Dark-sky park with wildlife and glaciers"},
+  {n:"Whistler",c:"Canada",lo:-122.95,la:50.12,z:12,w:"Skiing, biking and mountain lakes"},
+  {n:"Winnipeg",c:"Canada",lo:-97.14,la:49.9,z:12,w:"Museums and the polar bear gateway"},
+  {n:"Niagara Falls",c:"Canada",lo:-79.08,la:43.09,z:12,w:"The falls, up close by boat"},
+  {n:"St. John's",c:"Canada",lo:-52.71,la:47.56,z:12,w:"Colorful hillside, icebergs and puffins"},
+  {n:"Playa del Carmen",c:"Mexico",lo:-87.07,la:20.63,z:12,w:"Beach town on the Riviera Maya"},
+  {n:"Cozumel",c:"Mexico",lo:-86.92,la:20.42,z:12,w:"Reef diving and island beaches"},
+  {n:"Puebla",c:"Mexico",lo:-98.2,la:19.04,z:12,w:"Colonial streets, mole and talavera tile"},
+  {n:"Mazatlán",c:"Mexico",lo:-106.42,la:23.22,z:12,w:"Pacific beaches and a colorful old town"},
+  {n:"La Paz",c:"Mexico",lo:-110.31,la:24.14,z:12,w:"Swimming with whale sharks and sea lions"},
+  {n:"Guanajuato",c:"Mexico",lo:-101.26,la:21.02,z:12,w:"Colorful hillside town with tunnels and alleys"},
+  {n:"Querétaro",c:"Mexico",lo:-100.39,la:20.59,z:12,w:"Historic center and wine country nearby"},
+  {n:"Acapulco",c:"Mexico",lo:-99.88,la:16.85,z:12,w:"Famous bay and cliff divers"},
+  {n:"San Cristóbal de las Casas",c:"Mexico",lo:-92.64,la:16.74,z:12,w:"Highland town with Maya markets"},
+  {n:"Puerto Escondido",c:"Mexico",lo:-97.07,la:15.86,z:12,w:"Surf town on the Pacific"},
+  {n:"Puerto Plata",c:"Dominican Republic",lo:-70.69,la:19.79,z:12,w:"Cable car, beaches and waterfalls"},
+  {n:"St. Thomas",c:"US Virgin Islands",lo:-64.93,la:18.34,z:12,w:"Easy island beaches, no passport needed"},
+  {n:"Tortola",c:"British Virgin Islands",lo:-64.62,la:18.43,z:12,w:"Sailing and quiet coves"},
+  {n:"Manuel Antonio",c:"Costa Rica",lo:-84.14,la:9.39,z:12,w:"Beaches, monkeys and rainforest"},
+  {n:"Monteverde",c:"Costa Rica",lo:-84.82,la:10.3,z:12,w:"Cloud forest canopy walks"},
+  {n:"La Fortuna",c:"Costa Rica",lo:-84.64,la:10.47,z:12,w:"Arenal volcano and hot springs"},
+  {n:"Tamarindo",c:"Costa Rica",lo:-85.84,la:10.3,z:12,w:"Surf beach with a lively town"},
+  {n:"Bocas del Toro",c:"Panama",lo:-82.24,la:9.34,z:12,w:"Caribbean island archipelago"},
+  {n:"San Pedro",c:"Belize",lo:-87.96,la:17.92,z:12,w:"Reef snorkeling and a relaxed island town"},
+  {n:"Tikal",c:"Guatemala",lo:-89.89,la:16.93,z:12,w:"Maya pyramids in the jungle canopy"},
+  {n:"Santa Marta",c:"Colombia",lo:-74.2,la:11.24,z:12,w:"Caribbean coast with Tayrona park nearby"},
+  {n:"Arequipa",c:"Peru",lo:-71.54,la:-16.4,z:12,w:"White-stone city beneath volcanoes"},
+  {n:"Machu Picchu",c:"Peru",lo:-72.55,la:-13.16,z:12,w:"The famous Inca citadel"},
+  {n:"Galápagos",c:"Ecuador",lo:-90.31,la:-0.74,z:12,w:"Giant tortoises and snorkeling with sea lions"},
+  {n:"Lanzarote",c:"Spain",lo:-13.55,la:28.96,z:12,w:"Volcanic landscape and black sand beaches"},
+  {n:"Gran Canaria",c:"Spain",lo:-15.43,la:28.12,z:12,w:"Dunes, beaches and mountain villages"},
+  {n:"Antwerp",c:"Belgium",lo:4.4,la:51.22,z:18,w:"Fashion, diamonds and port architecture"},
+  {n:"Ghent",c:"Belgium",lo:3.72,la:51.05,z:18,w:"Medieval center with fewer crowds than Bruges"},
+  {n:"The Hague",c:"Netherlands",lo:4.31,la:52.08,z:18,w:"Seaside, museums and Mauritshuis"},
+  {n:"Rotterdam",c:"Netherlands",lo:4.48,la:51.92,z:18,w:"Modern architecture and a busy harbor"},
+  {n:"Utrecht",c:"Netherlands",lo:5.12,la:52.09,z:18,w:"Canals on two levels and a lively old town"},
+  {n:"Luxembourg",c:"Luxembourg",lo:6.13,la:49.61,z:18,w:"Fortress city and green valleys"},
+  {n:"Strasbourg",c:"France",lo:7.75,la:48.57,z:18,w:"Half-timbered streets and Christmas markets"},
+  {n:"Lille",c:"France",lo:3.06,la:50.63,z:18,w:"Flemish-style squares and good cafes"},
+  {n:"Rouen",c:"France",lo:1.1,la:49.44,z:18,w:"Gothic cathedral and Normandy gateway"},
+  {n:"Mont-Saint-Michel",c:"France",lo:-1.51,la:48.64,z:18,w:"A fortified abbey on a tidal island"},
+  {n:"Rennes",c:"France",lo:-1.68,la:48.11,z:18,w:"Gateway to Brittany's coast"},
+  {n:"Reims",c:"France",lo:4.03,la:49.26,z:18,w:"Champagne houses and a cathedral"},
+  {n:"Dijon",c:"France",lo:5.04,la:47.32,z:18,w:"Mustard, wine and Burgundy villages"},
+  {n:"Tours",c:"France",lo:0.69,la:47.39,z:18,w:"Chateau country along the Loire"},
+  {n:"Chamonix",c:"France",lo:6.87,la:45.92,z:18,w:"Mont Blanc views and alpine hiking"},
+  {n:"Annecy",c:"France",lo:6.13,la:45.9,z:18,w:"Lake town with canals and mountains"},
+  {n:"Avignon",c:"France",lo:4.81,la:43.95,z:18,w:"Papal palace and Provence villages"},
+  {n:"Cannes",c:"France",lo:7.02,la:43.55,z:18,w:"Riviera beaches and film history"},
+  {n:"Montpellier",c:"France",lo:3.88,la:43.61,z:18,w:"Student city near the Mediterranean"},
+  {n:"Toulouse",c:"France",lo:1.44,la:43.6,z:18,w:"Pink brick city and aerospace museums"},
+  {n:"Biarritz",c:"France",lo:-1.56,la:43.48,z:18,w:"Surf beaches and Basque food"},
+  {n:"San Sebastián",c:"Spain",lo:-1.98,la:43.32,z:18,w:"Pintxos and a curved city beach"},
+  {n:"Bilbao",c:"Spain",lo:-2.93,la:43.26,z:18,w:"Guggenheim and Basque food"},
+  {n:"Santiago de Compostela",c:"Spain",lo:-8.54,la:42.88,z:18,w:"Pilgrim city with Galician seafood"},
+  {n:"Granada, Spain",c:"Spain",lo:-3.6,la:37.18,z:18,w:"The Alhambra and tapas with every drink"},
+  {n:"Málaga",c:"Spain",lo:-4.42,la:36.72,z:18,w:"Beaches, museums and Andalusian villages"},
+  {n:"Córdoba",c:"Spain",lo:-4.78,la:37.89,z:18,w:"Mosque-cathedral and flower-filled patios"},
+  {n:"Ibiza",c:"Spain",lo:1.43,la:38.91,z:18,w:"Beaches, coves and old town walls"},
+  {n:"Menorca",c:"Spain",lo:4.27,la:39.89,z:18,w:"Quiet coves and walking trails"},
+  {n:"Sintra",c:"Portugal",lo:-9.38,la:38.8,z:18,w:"Fairytale palaces in the hills"},
+  {n:"Lagos",c:"Portugal",lo:-8.67,la:37.1,z:18,w:"Algarve sea caves and golden cliffs"},
+  {n:"Faro",c:"Portugal",lo:-7.93,la:37.02,z:18,w:"Gateway to a lagoon of barrier islands"},
+  {n:"Oxford",c:"England",lo:-1.26,la:51.75,z:18,w:"Colleges, libraries and punting"},
+  {n:"Cambridge",c:"England",lo:0.12,la:52.21,z:18,w:"Colleges, the river Cam and quiet lanes"},
+  {n:"Bath",c:"England",lo:-2.36,la:51.38,z:18,w:"Roman baths and Georgian crescents"},
+  {n:"Bristol",c:"England",lo:-2.59,la:51.45,z:18,w:"Street art and a harbor full of boats"},
+  {n:"York",c:"England",lo:-1.08,la:53.96,z:18,w:"Medieval walls, the Minster and Viking history"},
+  {n:"Cardiff",c:"Wales",lo:-3.18,la:51.48,z:18,w:"Castle city near the Brecon Beacons"},
+  {n:"Belfast",c:"Northern Ireland",lo:-5.93,la:54.6,z:18,w:"Titanic museum and the Antrim coast"},
+  {n:"Inverness",c:"Scotland",lo:-4.22,la:57.48,z:18,w:"Gateway to Loch Ness and the Highlands"},
+  {n:"Portree",c:"Scotland",lo:-6.19,la:57.41,z:18,w:"Isle of Skye cliffs and fairy pools"},
+  {n:"Windermere",c:"England",lo:-2.91,la:54.38,z:18,w:"The Lake District's largest lake"},
+  {n:"St Ives",c:"England",lo:-5.48,la:50.21,z:18,w:"Cornish beaches and art galleries"},
+  {n:"Brighton",c:"England",lo:-0.14,la:50.82,z:18,w:"Seaside pier, shops and the Seven Sisters"},
+  {n:"Killarney",c:"Ireland",lo:-9.5,la:52.06,z:18,w:"Lakes and the Ring of Kerry"},
+  {n:"Kilkenny",c:"Ireland",lo:-7.25,la:52.65,z:18,w:"A medieval castle town"},
+  {n:"Lerwick",c:"Scotland",lo:-1.15,la:60.15,z:18,w:"Shetland islands with seabirds and ponies"},
+  {n:"Kirkwall",c:"Scotland",lo:-2.96,la:58.98,z:18,w:"Orkney's Neolithic sites"},
+  {n:"Malmö",c:"Sweden",lo:13.0,la:55.6,z:18,w:"A bridge away from Copenhagen"},
+  {n:"Aarhus",c:"Denmark",lo:10.21,la:56.16,z:18,w:"Art museums and an open-air old town"},
+  {n:"Stavanger",c:"Norway",lo:5.73,la:58.97,z:18,w:"Gateway to Preikestolen and the fjords"},
+  {n:"Tromsø",c:"Norway",lo:18.96,la:69.65,z:18,w:"Northern lights and arctic wildlife"},
+  {n:"Svolvær",c:"Norway",lo:14.57,la:68.23,z:18,w:"Lofoten islands, peaks and fishing villages"},
+  {n:"Akureyri",c:"Iceland",lo:-18.09,la:65.69,z:18,w:"Whale watching and the north coast"},
+  {n:"Vík",c:"Iceland",lo:-19.01,la:63.42,z:18,w:"Black sand beach and sea cliffs"},
+  {n:"Heidelberg",c:"Germany",lo:8.67,la:49.4,z:26,w:"Castle ruins above the Neckar river"},
+  {n:"Nuremberg",c:"Germany",lo:11.08,la:49.45,z:26,w:"Old town, gingerbread and Christmas market"},
+  {n:"Dresden",c:"Germany",lo:13.74,la:51.05,z:26,w:"Rebuilt baroque center on the Elbe"},
+  {n:"Leipzig",c:"Germany",lo:12.37,la:51.34,z:26,w:"Bach's city, with music and cafes"},
+  {n:"Innsbruck",c:"Austria",lo:11.39,la:47.27,z:26,w:"Mountain city with cable cars to the peaks"},
+  {n:"Hallstatt",c:"Austria",lo:13.65,la:47.56,z:26,w:"Lakeside village in the Alps"},
+  {n:"Graz",c:"Austria",lo:15.44,la:47.07,z:26,w:"Old town and a food-focused region"},
+  {n:"Lucerne",c:"Switzerland",lo:8.31,la:47.05,z:26,w:"Chapel bridge, lake and mountain boats"},
+  {n:"Interlaken",c:"Switzerland",lo:7.86,la:46.69,z:26,w:"Adventure base between two lakes"},
+  {n:"Zermatt",c:"Switzerland",lo:7.75,la:46.02,z:26,w:"The Matterhorn and car-free streets"},
+  {n:"Bern",c:"Switzerland",lo:7.45,la:46.95,z:26,w:"Medieval center inside a river bend"},
+  {n:"Lausanne",c:"Switzerland",lo:6.63,la:46.52,z:26,w:"Lake Geneva terraces and vineyards"},
+  {n:"Turin",c:"Italy",lo:7.69,la:45.07,z:26,w:"Chocolate, museums and Alpine views"},
+  {n:"Genoa",c:"Italy",lo:8.93,la:44.41,z:26,w:"Port city and the gateway to the Riviera"},
+  {n:"Bologna",c:"Italy",lo:11.34,la:44.49,z:26,w:"Arcades and the best pasta in Italy"},
+  {n:"Verona",c:"Italy",lo:10.99,la:45.44,z:26,w:"Roman arena and Romeo and Juliet's balcony"},
+  {n:"Como",c:"Italy",lo:9.09,la:45.81,z:26,w:"Villas on the lake"},
+  {n:"Monterosso",c:"Italy",lo:9.65,la:44.15,z:26,w:"Cinque Terre's coastal villages"},
+  {n:"Pisa",c:"Italy",lo:10.4,la:43.72,z:26,w:"The leaning tower and Tuscan day trips"},
+  {n:"Siena",c:"Italy",lo:11.33,la:43.32,z:26,w:"Medieval piazza and Chianti"},
+  {n:"Ljubljana",c:"Slovenia",lo:14.51,la:46.06,z:26,w:"Riverside cafes and a compact old town"},
+  {n:"Lake Bled",c:"Slovenia",lo:14.11,la:46.37,z:26,w:"Island church and a hilltop castle"},
+  {n:"Bratislava",c:"Slovakia",lo:17.11,la:48.15,z:26,w:"Danube old town, close to Vienna"},
+  {n:"Brno",c:"Czechia",lo:16.61,la:49.2,z:26,w:"Student city with great cafes"},
+  {n:"Český Krumlov",c:"Czechia",lo:14.32,la:48.81,z:26,w:"Castle town in a river bend"},
+  {n:"Wrocław",c:"Poland",lo:17.04,la:51.11,z:26,w:"Colorful squares and dozens of bridges"},
+  {n:"Gdańsk",c:"Poland",lo:18.65,la:54.35,z:26,w:"Baltic old town and amber shops"},
+  {n:"Turku",c:"Finland",lo:22.27,la:60.45,z:26,w:"Castle city and a gateway to the archipelago"},
+  {n:"Rovaniemi",c:"Finland",lo:25.72,la:66.5,z:26,w:"Arctic Circle town and northern lights"},
+  {n:"Visby",c:"Sweden",lo:18.3,la:57.64,z:26,w:"Medieval walled town on Gotland"},
+  {n:"Vilnius",c:"Lithuania",lo:25.28,la:54.69,z:26,w:"Baroque old town and cafes"}
+];
+var PRI=['London','Paris','Rome','Tokyo','Honolulu','Rio de Janeiro','Cairo','Mexico City','Cancun','Reykjavik','Lima','Buenos Aires','Seoul','Athens','Vancouver','Anchorage','San Juan','San José','Lisbon','Barcelona','Dublin','Amsterdam','Edinburgh','Copenhagen','Prague'];
+CITIES.forEach(function(c,i){
+  c.i=i;
+  c.km=d3.geoDistance(CHI,[c.lo,c.la])*R;
+  c.mi=c.km*0.621371;
+  c.t=OVH+c.km/SPEED;
+  c.b=c.t<=5.25?5:(c.t<=10.25?10:15);
+  c.hrs=(Math.round(c.t*2)/2)+' h';
+  c.z=c.z||1;
+  c.p=PRI.indexOf(c.n);
+  if(c.p<0)c.p=100+c.z*10+c.i/100;
+});
+document.getElementById('ncity').textContent=CITIES.length;
+
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function dest(p,brg,d){
+  var r=Math.PI/180,l1=p[1]*r,o1=p[0]*r,b=brg*r;
+  var l2=Math.asin(Math.sin(l1)*Math.cos(d)+Math.cos(l1)*Math.sin(d)*Math.cos(b));
+  var o2=o1+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(l1),Math.cos(d)-Math.sin(l1)*Math.sin(l2));
+  return [((o2/r+540)%360)-180,l2/r];
+}
+function hit(a,b,pad){return a.x<b.x+b.w+pad&&a.x+a.w+pad>b.x&&a.y<b.y+b.h+pad&&a.y+a.h+pad>b.y;}
+
+var hl=-1,sel=-1,maps=[];
+function setHl(i){
+  if(i===hl)return;
+  hl=i;
+  maps.forEach(function(m){m.draw();});
+  d3.selectAll('.row').classed('on',function(){return +this.dataset.i===hl;});
+}
+
+function makeMap(host,o){
+  var W=o.W,H=o.H,proj=o.proj;
+  var svg=d3.select(host).append('svg').attr('viewBox','0 0 '+W+' '+H).attr('role','img').attr('aria-label',o.label).style('display','block').style('width','100%').style('height','auto');
+  svg.append('rect').attr('class','ocean').attr('width',W).attr('height',H);
+  var gMap=svg.append('g');
+  var path=d3.geoPath(proj);
+  gMap.append('path').attr('class','grat').datum(d3.geoGraticule().step(o.grat)()).attr('d',path);
+  var landP=gMap.append('path').attr('class','land');
+  var gHi=svg.insert('g',function(){return gMap.node();}).style('display','none');
+  var gHiPath=gHi.append('path').attr('class','land');
+  var hiFC=null,hiTimer=0;
+  var half=Math.PI*proj.scale();
+  var rings=RINGS.map(function(r){
+    var rad=(r.h-OVH)*SPEED/R,d='',prev=null,pts=[];
+    for(var b=0;b<=360;b+=0.25){
+      var p=proj(dest(CHI,b,rad));
+      pts.push(p);
+      d+=(prev&&Math.abs(p[0]-prev[0])<half?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);
+      prev=p;
+    }
+    gMap.append('path').attr('class','ring '+r.k).attr('d',d);
+    return {h:r.h,k:r.k,rad:rad,pts:pts};
+  });
+  var gOver=svg.append('g');
+  var T=d3.zoomIdentity,zoom=null,seen={},pop={},drawn=false;
+  if(o.zoomable){
+    zoom=d3.zoom().scaleExtent([1,96]).translateExtent([[0,0],[W,H]]).extent([[0,0],[W,H]])
+      .filter(function(e){return e.type==='wheel'?(e.ctrlKey||e.metaKey):!e.button;})
+      .on('zoom',function(e){T=e.transform;hiBegin();draw();});
+    svg.call(zoom).on('dblclick.zoom',null).style('touch-action','pan-y');
+  }
+  function hiBegin(){
+    clearTimeout(hiTimer);
+    landP.style('display',null);gHi.style('display','none');
+    if(hiFC&&T.k>=5)hiTimer=setTimeout(renderHi,150);
+  }
+  function renderHi(){
+    if(!hiFC||T.k<5)return;
+    var tr=proj.translate();
+    var hp=proj.copy().scale(proj.scale()*T.k).translate([T.k*tr[0]+T.x,T.k*tr[1]+T.y]).clipExtent([[-30,-30],[W+30,H+30]]);
+    gHiPath.attr('d',d3.geoPath(hp)(hiFC));
+    gHi.style('display',null);landP.style('display','none');
+  }
+  function sx(p){return [T.applyX(p[0]),T.applyY(p[1])];}
+
+  function draw(){
+    gMap.attr('transform',T.toString());
+    var node=svg.node(),cw=node.clientWidth||W,u=W/cw,fsU=o.fs*u,lh=fsU*1.55,r=4.6*u;
+    gOver.selectAll('*').remove();
+    var m=gOver.append('text').attr('font-size',fsU).attr('visibility','hidden');
+    function measure(it){
+      m.text(null);
+      m.append('tspan').attr('class','nm').text(it.name);
+      if(it.hrs)m.append('tspan').attr('class','hr').text(' '+it.hrs);
+      return m.node().getBBox().width+10*u;
+    }
+    var occ=[],inview=function(p){return p[0]>-10&&p[0]<W+10&&p[1]>-10&&p[1]<H+10;};
+
+    var pills=[];
+    rings.forEach(function(rg){
+      var p=null;
+      if(o.ringMode==='south'){p=sx(proj(dest(CHI,180,rg.rad)));}
+      else{
+        var c=rg.pts.map(sx).filter(function(q){return q[0]>40*u&&q[0]<W-40*u&&q[1]>40*u&&q[1]<H-40*u;});
+        if(!c.length)return;
+        p=c.reduce(function(a,b){return b[0]<a[0]?b:a;});
+        p=[p[0]+34*u,p[1]];
+      }
+      if(!inview(p))return;
+      var txt=o.ringMode==='south'?rg.h+' h':rg.h+' h from Chicago';
+      m.text(txt);
+      var w=m.node().getBBox().width+14*u;
+      pills.push({k:rg.k,txt:txt,x:p[0]-w/2,y:p[1]-lh/2,w:w,h:lh});
+      occ.push({x:p[0]-w/2,y:p[1]-lh/2,w:w,h:lh});
+    });
+
+    var items=[];
+    var hp=sx(proj(CHI));
+    if(inview(hp)){
+      items.push({name:'Chicago',home:true,px:hp[0],py:hp[1],r:7*u,pri:-1});
+      occ.push({x:hp[0]-11*u,y:hp[1]-11*u,w:22*u,h:22*u});
+    }
+    var now=performance.now(),vis={},view={};
+    o.cities.forEach(function(c){
+      var big=c.i===hl||c.i===sel;
+      var zok=o.showAll||c.z<=T.k+0.001;
+      var p=sx(proj([c.lo,c.la]));
+      if(p[0]>=0&&p[0]<=W&&p[1]>=0&&p[1]<=H)view[c.i]=zok?1:0;
+      if(!zok&&!big)return;
+      if(!inview(p))return;
+      vis[c.i]=true;
+      if(!seen[c.i]&&c.z>1&&drawn)pop[c.i]=now;
+      var age=pop[c.i]!==undefined?now-pop[c.i]:1e9;
+      if(age>450){delete pop[c.i];age=1e9;}
+      items.push({name:c.n,hrs:c.hrs,c:c,px:p[0],py:p[1],r:big?r*1.7:r,pri:big?-2:c.p,age:age});
+      occ.push({x:p[0]-r*1.4,y:p[1]-r*1.4,w:r*2.8,h:r*2.8});
+    });
+    seen=vis;drawn=true;
+    if(o.onVisible)o.onVisible(view);
+    items.sort(function(a,b){return a.pri-b.pri;});
+
+    var pg=gOver.append('g');
+    pills.forEach(function(p){
+      pg.append('rect').attr('class','pill '+p.k).attr('x',p.x).attr('y',p.y).attr('width',p.w).attr('height',p.h).attr('rx',p.h/2).attr('stroke-width',1.6*u);
+      pg.append('text').attr('class','pt '+p.k).attr('x',p.x+p.w/2).attr('y',p.y+p.h/2).attr('text-anchor','middle').attr('dominant-baseline','central').attr('font-size',fsU).text(p.txt);
+    });
+
+    var markers=gOver.append('g'),labels=gOver.append('g');
+    items.forEach(function(it){
+      var lw=measure(it),g=it.r+4*u,px=it.px,py=it.py;
+      var cand=[
+        [px+g,py-lh/2],[px-g-lw,py-lh/2],
+        [px+g*.5,py-g-lh*.85],[px-g*.5-lw,py-g-lh*.85],
+        [px+g*.5,py+g*.7],[px-g*.5-lw,py+g*.7],
+        [px-lw/2,py-g-lh],[px-lw/2,py+g]
+      ];
+      var spot=null;
+      for(var k=0;k<cand.length;k++){
+        var q=cand[k],rc={x:q[0],y:q[1],w:lw,h:lh};
+        if(rc.x<2||rc.y<2||rc.x+lw>W-2||rc.y+lh>H-2)continue;
+        var bad=false;
+        for(var j=0;j<occ.length;j++){if(hit(rc,occ[j],2*u)){bad=true;break;}}
+        if(!bad){spot=rc;break;}
+      }
+      if(!spot&&(it.c&&(it.c.i===hl||it.c.i===sel)||it.home))spot={x:cand[0][0],y:cand[0][1],w:lw,h:lh};
+      if(spot){
+        occ.push(spot);
+        var lg=labels.append('g');
+        if(it.age<450)lg.attr('class','pop').style('animation-delay',(-it.age)+'ms');
+        lg.append('rect').attr('class','chip').attr('x',spot.x).attr('y',spot.y).attr('width',lw).attr('height',lh).attr('rx',4*u);
+        var t=lg.append('text').attr('x',spot.x+5*u).attr('y',spot.y+lh/2).attr('dominant-baseline','central').attr('font-size',fsU);
+        t.append('tspan').attr('class','nm').text(it.name);
+        if(it.hrs)t.append('tspan').attr('class','hr').text(' '+it.hrs);
+      }
+      if(it.home){
+        markers.append('circle').attr('class','homering').attr('cx',px).attr('cy',py).attr('r',11*u).attr('stroke-width',1.5*u);
+        markers.append('circle').attr('class','home').attr('cx',px).attr('cy',py).attr('r',6*u);
+      }else{
+        var dg=markers.append('g').style('cursor','pointer');
+        if(it.age<450)dg.attr('class','pop').style('animation-delay',(-it.age)+'ms');
+        dg.append('circle').attr('class','dot b'+it.c.b).attr('cx',px).attr('cy',py).attr('r',it.r).attr('stroke',(it.c.i===hl||it.c.i===sel)?'var(--ink)':'var(--card)').attr('stroke-width',((it.c.i===hl||it.c.i===sel)?2.2:1.5)*u);
+        dg.append('circle').attr('cx',px).attr('cy',py).attr('r',(COARSE?17:11)*u).attr('fill','transparent');
+        dg.append('title').text(it.c.n+', '+it.c.c+' · about '+it.hrs);
+        (function(i){dg.on('mouseenter',function(){setHl(i);}).on('mouseleave',function(){setHl(-1);});})(it.c.i);
+      }
+    });
+    m.remove();
+  }
+
+  function zoomBox(lo0,la0,lo1,la1,instant){
+    if(!zoom)return;
+    var a=proj([lo0,la1]),b=proj([lo1,la0]);
+    var k=clamp(Math.min(W/(b[0]-a[0]),H/(b[1]-a[1]))*0.94,1,96);
+    var cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;
+    var tf=d3.zoomIdentity.translate(W/2-k*cx,H/2-k*cy).scale(k);
+    if(instant)svg.call(zoom.transform,tf);else svg.transition().duration(700).call(zoom.transform,tf);
+  }
+  function focusOn(c){
+    if(!zoom)return;
+    var p=proj([c.lo,c.la]);
+    var k=clamp(Math.max(T.k,Math.max(3,c.z*1.4)),1,96);
+    svg.transition().duration(800).call(zoom.transform,d3.zoomIdentity.translate(W/2-k*p[0],H/2-k*p[1]).scale(k));
+  }
+  var api={svg:svg,draw:draw,zoom:zoom,zoomBox:zoomBox,focusOn:focusOn,setLand:function(fc){landP.datum(fc).attr('d',path);},setHi:function(fc){hiFC=fc;hiBegin();}};
+  maps.push(api);
+  return api;
+}
+
+var WW=1200,WH=NARROW?1100:800;
+var worldProj=d3.geoMercator().rotate([20,0]).center([0,19.5]).scale(WW/(2*Math.PI)).translate([WW/2,WH/2]);
+var world=makeMap(document.getElementById('world'),{W:WW,H:WH,proj:worldProj,cities:CITIES,zoomable:true,fs:12.5,grat:[30,30],ringMode:'south',onVisible:queueList,label:'World map with 5, 10 and 15 hour flight-time curves from Chicago and 25 destination cities'});
+
+document.getElementById('zWorld').onclick=function(){world.svg.transition().duration(600).call(world.zoom.transform,d3.zoomIdentity);};
+document.getElementById('zNA').onclick=function(){world.zoomBox(-170,24,-52,72);};
+document.getElementById('zCA').onclick=function(){world.zoomBox(-120,4,-58,33);};
+document.getElementById('zSA').onclick=function(){world.zoomBox(-85,-40,-33,13);};
+document.getElementById('zEu').onclick=function(){world.zoomBox(-26,32,36,67);};
+document.getElementById('zIn').onclick=function(){world.svg.transition().duration(300).call(world.zoom.scaleBy,1.6);};
+document.getElementById('zOut').onclick=function(){world.svg.transition().duration(300).call(world.zoom.scaleBy,1/1.6);};
+
+var asc=true,lastKey='',lastIdsKey='',lastView={},pend=null,raf=0,page=0,PAGE=10;
+var RGL={5:'Within 5 h',10:'5 to 10 h',15:'10 to 15 h'};
+function queueList(v){pend=v;if(!raf)raf=requestAnimationFrame(function(){raf=0;lastView=pend;renderList(pend);});}
+function renderList(view){
+  var ids=Object.keys(view).map(Number);
+  ids.sort(function(a,b){return asc?CITIES[a].km-CITIES[b].km:CITIES[b].km-CITIES[a].km;});
+  var idsKey=(asc?'a':'d')+ids.map(function(i){return i+':'+view[i];}).join(',');
+  if(idsKey!==lastIdsKey){lastIdsKey=idsKey;var si=ids.indexOf(sel);page=si>=0?Math.floor(si/PAGE):0;}
+  var pages=Math.max(1,Math.ceil(ids.length/PAGE));
+  page=clamp(page,0,pages-1);
+  var key=idsKey+'|'+page;
+  if(key===lastKey)return;
+  lastKey=key;
+  updatePager(ids.length,pages);
+  var plotted=ids.filter(function(i){return view[i];}).length;
+  d3.select('#count').text(ids.length+' of '+CITIES.length+' cities in view, '+plotted+' plotted. Filled dot: on the map. Hollow dot: zoom in to plot it.');
+  var tb=d3.select('#tb');
+  tb.selectAll('*').remove();
+  if(!ids.length){tb.append('tr').append('td').attr('colspan',5).attr('class','empty').text('No cities in this part of the map. Zoom out or pan.');return;}
+  ids.slice(page*PAGE,page*PAGE+PAGE).forEach(function(i){
+    var c=CITIES[i];
+    var tr=tb.append('tr').attr('class','row'+(i===hl?' on':'')+(i===sel?' sel':'')).attr('tabindex',0).attr('data-i',i);
+    var cn=tr.append('td').attr('class','cn');
+    cn.append('span').attr('class','dm b'+c.b+(view[i]?' on':''));
+    cn.append('span').text(c.n);
+    cn.append('small').text(c.c);
+    tr.append('td').attr('class','num').attr('title',Math.round(c.km).toLocaleString()+' km').text(Math.round(c.mi).toLocaleString()+' mi');
+    tr.append('td').attr('class','num').text('about '+c.hrs);
+    tr.append('td').attr('class','rg b'+c.b).text(RGL[c.b]);
+    tr.append('td').attr('class','why').text(c.w);
+    tr.on('mouseenter',function(){setHl(i);}).on('mouseleave',function(){setHl(-1);})
+      .on('click',function(){pick(i);})
+      .on('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(i);}});
+  });
+}
+function updatePager(n,pages){
+  var a=n?page*PAGE+1:0,b=Math.min(n,(page+1)*PAGE);
+  d3.select('#pgtxt').text(a+' to '+b+' of '+n+' (page '+(page+1)+' of '+pages+')');
+  d3.select('#pgprev').classed('off',page<=0).attr('aria-disabled',page<=0);
+  d3.select('#pgnext').classed('off',page>=pages-1).attr('aria-disabled',page>=pages-1);
+}
+document.getElementById('pgprev').onclick=function(){if(page>0){page--;renderList(lastView);}};
+document.getElementById('pgnext').onclick=function(){page++;renderList(lastView);};
+function pick(i){
+  sel=i;
+  d3.selectAll('.row').classed('sel',function(){return +this.dataset.i===sel;});
+  world.focusOn(CITIES[i]);
+  world.draw();
+  var card=document.getElementById('worldcard');
+  try{card.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}
+}
+document.getElementById('sortd').onclick=function(){
+  asc=!asc;
+  document.getElementById('arr').textContent=asc?'\u2191':'\u2193';
+  renderList(lastView);
+};
+var bl=CITIES.filter(function(c){return (c.t>5&&c.t<=5.25)||(c.t>10&&c.t<=10.25);}).sort(function(a,b){return a.t-b.t;});
+document.getElementById('note').innerHTML='<b>How the times are estimated.</b> Each time is 45 minutes of ground and climb overhead plus the great-circle distance from Chicago at 830 km/h. Real nonstop flights vary with winds and routing, and many of these cities have no nonstop from O&rsquo;Hare. '+(bl.length?'A few cities sit just past a ring and are grouped with the nearer one: '+bl.map(function(c){return c.n+' ('+c.t.toFixed(1)+' h)';}).join(', ')+'.':'');
+world.draw();
+if(NARROW)world.zoomBox(-130,-40,45,72,true);
+if(COARSE){var hn=document.querySelector('.hint');if(hn)hn.textContent='Drag to pan and pinch to zoom the map. Scroll the page from outside the map. Zoom in to reveal more cities.';}
+
+if(window.ResizeObserver){
+  var ro=new ResizeObserver(function(){maps.forEach(function(m){m.draw();});});
+  ro.observe(document.getElementById('world'));
+}
+
+fetch('countries-50m.json').then(function(r){return r.json();}).then(function(topo){
+  var fc=topojson.feature(topo,topo.objects.countries);
+  fc={type:'FeatureCollection',features:fc.features.filter(function(f){return !f.properties||f.properties.name!=='Antarctica';})};
+  maps.forEach(function(m){m.setLand(fc);});
+  fetch('countries-10m.json').then(function(r){return r.json();}).then(function(t2){
+    var f2=topojson.feature(t2,t2.objects.countries);
+    f2={type:'FeatureCollection',features:f2.features.filter(function(f){return !f.properties||f.properties.name!=='Antarctica';})};
+    maps.forEach(function(m){m.setHi(f2);});
+  }).catch(function(){});
+}).catch(function(){
+  var e=document.createElement('div');e.className='err';e.textContent='The country outlines did not load, so only the rings and cities are shown.';
+  document.getElementById('worldcard').appendChild(e);
+});
+})();
+</script>
+</body>
+</html>
