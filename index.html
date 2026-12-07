@@ -70,6 +70,13 @@ header p{margin:12px 0 0;max-width:64ch;color:var(--muted);font-size:17px}
 .ctrl button:focus-visible,.row:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
 .hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--chip);padding:3px 8px;border-radius:6px}
 .err{padding:40px;color:var(--muted);text-align:center}
+.tip{position:absolute;z-index:3;width:max-content;max-width:min(270px,calc(100% - 16px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 34px 11px 12px;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:13px;line-height:1.4}
+.tip[hidden]{display:none}
+.tip .th{font-weight:600;font-size:14px}
+.tip .tm{color:var(--muted);font-variant-numeric:tabular-nums;margin:1px 0 4px}
+.tip .x{position:absolute;top:4px;right:4px;width:28px;height:28px;border:0;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;border-radius:6px}
+.tip .x:hover{color:var(--ink);background:var(--bg)}
+.tip .x:focus-visible{outline:2px solid var(--t5)}
 @media (max-width:700px){
   .wrap{padding:20px 14px 48px}
   .ctrl{position:static;max-width:none;justify-content:flex-start;padding:10px 12px 4px;border-top:1px solid var(--line)}
@@ -83,7 +90,10 @@ header p{margin:12px 0 0;max-width:64ch;color:var(--muted);font-size:17px}
   .pager button{padding:10px 16px}
   tr.row td{padding-top:12px;padding-bottom:12px}
 }
-@media (max-width:520px){.rg,.rh{display:none}}
+@media (max-width:720px){.rg,.rh{display:none}}
+@media (max-width:600px){.dd,.dh{display:none}}
+@media (max-width:480px){.ft,.fh{display:none}}
+@media (max-width:360px){.why,.wh{display:none}}
 .ocean{fill:var(--ocean)}
 .land{fill:var(--land);stroke:var(--border);stroke-width:.6;vector-effect:non-scaling-stroke}
 .grat{fill:none;stroke:var(--grat);stroke-width:.6;vector-effect:non-scaling-stroke}
@@ -105,6 +115,7 @@ svg text{font-family:var(--font-body)}
 </style>
 <section class="mapcard" id="worldcard" aria-label="World map of flight times from Chicago">
   <div id="world"></div>
+  <div id="tip" class="tip" role="status" hidden></div>
   <div class="ctrl">
     <button type="button" id="zWorld">World</button>
     <button type="button" id="zNA">North America</button>
@@ -142,19 +153,46 @@ tr.row:focus-visible{outline:2px solid var(--t5);outline-offset:-2px}
 .rg{white-space:nowrap;font-weight:500}
 .rg.b5{color:var(--t5)} .rg.b10{color:var(--t10)} .rg.b15{color:var(--t15)}
 .why{color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:0 20px 14px}
+.flabel{font-size:12px;font-weight:600;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:500 13px var(--font-body);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;display:inline-flex;gap:7px;align-items:baseline}
+.chip small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.chip[aria-pressed="true"] small{color:var(--card);opacity:.75}
+.chip:focus-visible,.fctl button:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
+.fctl{display:flex;align-items:center;gap:10px;margin-left:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:500 12px var(--font-body);color:var(--muted);background:var(--card);border:0;padding:6px 10px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--bg);color:var(--ink)}
+.lnk{font:500 13px var(--font-body);background:none;border:0;color:var(--ink);text-decoration:underline;cursor:pointer;padding:6px}
+.lnk.off{opacity:.4;cursor:default}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;margin:0 4px 4px 0;white-space:nowrap;color:var(--muted)}
+.tag.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.tip .tg{margin-top:6px}
+.hh{min-width:150px}
+@media (max-width:900px){.hh{display:none}}
 .empty{padding:20px;color:var(--muted)}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 12px 4px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pager button{font:500 13px var(--font-body);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
 .pager button:hover{border-color:var(--muted)}
 .pager button.off{opacity:.4;cursor:default}
 .pager button:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
-@media (max-width:760px){.why,.wh{display:none}}
 </style>
 <section class="listcard" aria-label="Cities in view">
   <div class="lhead"><h2>Cities in view</h2><span id="count"></span></div>
+  <div class="filters" role="group" aria-label="Filter by theme">
+    <span class="flabel">Themes</span>
+    <div class="chips" id="chips"></div>
+    <div class="fctl">
+      <span class="seg" role="group" aria-label="Match mode"><button type="button" id="mAny" aria-pressed="true">Match any</button><button type="button" id="mAll" aria-pressed="false">Match all</button></span>
+      <button type="button" id="fClear" class="lnk off">Clear</button>
+    </div>
+  </div>
   <div class="tw">
     <table>
-      <thead><tr><th>City</th><th class="num"><button type="button" id="sortd" aria-label="Sort by distance">Distance <span id="arr">&uarr;</span></button></th><th class="num">Flight time</th><th class="rh">Ring</th><th class="wh">Why go</th></tr></thead>
+      <thead><tr><th>City</th><th class="num dh"><button type="button" id="sortd" aria-label="Sort by distance">Distance <span id="arr">&uarr;</span></button></th><th class="num fh">Flight time</th><th class="rh">Ring</th><th class="hh">Themes</th><th class="wh">Why go</th></tr></thead>
       <tbody id="tb"></tbody>
     </table>
     <div class="pager">
@@ -495,6 +533,14 @@ var CITIES=[
   {n:"Visby",c:"Sweden",lo:18.3,la:57.64,z:26,w:"Medieval walled town on Gotland"},
   {n:"Vilnius",c:"Lithuania",lo:25.28,la:54.69,z:26,w:"Baroque old town and cafes"}
 ];
+var THEME_MAP={"Cancun":["beach","history","relax"],"Mexico City":["food","art","history"],"San José":["nature","adventure","mountain"],"Vancouver":["mountain","city","nature"],"San Juan":["beach","history","nature"],"Anchorage":["nature","mountain","adventure"],"Reykjavik":["nature","relax","adventure"],"Lima":["food","history","art"],"Honolulu":["beach","adventure","mountain"],"London":["art","city","history"],"Lisbon":["history","food","beach"],"Paris":["art","food","city"],"Dublin":["music","history","nature"],"Barcelona":["beach","art","food"],"Rome":["history","food","art"],"Edinburgh":["history","art","nature"],"Amsterdam":["art","city","relax"],"Copenhagen":["food","art","city"],"Prague":["history","art","music"],"Athens":["history","food","beach"],"Rio de Janeiro":["beach","mountain","city"],"Cairo":["history","art","adventure"],"Tokyo":["city","food","art"],"Seoul":["food","city","history"],"Buenos Aires":["food","music","art"],"New York":["city","art","food"],"San Francisco":["city","food","nature"],"Miami":["beach","music","city"],"Seattle":["mountain","food","nature"],"Madrid":["art","food","city"],"Berlin":["history","music","art"],"Bogotá":["mountain","art","food"],"Maui":["beach","nature","adventure"],"New Orleans":["music","food","history"],"Montreal":["food","art","music"],"Los Cabos":["beach","nature","adventure"],"Vienna":["art","music","history"],"Zurich":["mountain","city","relax"],"Oslo":["nature","art","mountain"],"Cartagena":["history","beach","music"],"Panama City":["nature","history","city"],"Nassau":["beach","relax","adventure"],"Montego Bay":["beach","music","nature"],"Puerto Vallarta":["beach","adventure","food"],"Punta Cana":["beach","relax","music"],"Stockholm":["nature","history","city"],"Ponta Delgada":["nature","mountain","relax"],"Aruba":["beach","relax","adventure"],"Quito":["history","mountain","nature"],"Florence":["art","history","food"],"Los Angeles":["beach","city","food"],"Boston":["history","art","city"],"Washington DC":["history","art","city"],"Toronto":["city","art","food"],"Denver":["mountain","food","adventure"],"Orlando":["adventure","beach","relax"],"Munich":["food","mountain","history"],"Medellín":["art","mountain","food"],"Las Vegas":["music","adventure","city"],"San Diego":["beach","relax","nature"],"Austin":["music","food","city"],"Nashville":["music","food","history"],"Portland":["food","nature","city"],"Tulum":["beach","history","nature"],"Oaxaca":["food","art","history"],"Cusco":["history","mountain","art"],"Milan":["art","city","food"],"Budapest":["relax","history","art"],"Venice":["art","history","relax"],"Nice":["beach","art","relax"],"Helsinki":["art","relax","city"],"Manchester":["music","city","mountain"],"Charleston":["history","food","beach"],"Quebec City":["history","food","art"],"Halifax":["history","nature","beach"],"Banff":["mountain","nature","adventure"],"Jackson Hole":["mountain","nature","adventure"],"Key West":["beach","adventure","music"],"Phoenix":["mountain","adventure","nature"],"Santa Fe":["art","mountain","history"],"Guadalajara":["music","food","art"],"San Miguel de Allende":["art","history","music"],"Belize City":["adventure","nature","history"],"Antigua Guatemala":["mountain","history","art"],"Grand Cayman":["beach","adventure","relax"],"Providenciales":["beach","relax","adventure"],"Barbados":["beach","music","food"],"Santo Domingo":["history","music","beach"],"Curaçao":["beach","adventure","art"],"Hamburg":["music","city","art"],"Porto":["food","history","art"],"Seville":["music","history","food"],"Bruges":["history","food","relax"],"Glasgow":["music","art","nature"],"Geneva":["mountain","relax","city"],"Salzburg":["music","art","mountain"],"Roatán":["adventure","beach","nature"],"Liberia":["beach","mountain","nature"],"Granada, Nicaragua":["history","mountain","art"],"St. Lucia":["beach","nature","mountain"],"St. Martin":["beach","food","relax"],"Antigua":["beach","relax","adventure"],"Galway":["music","food","nature"],"Bergen":["nature","mountain","history"],"Tallinn":["history","art","food"],"Riga":["art","history","music"],"Krakow":["history","food","art"],"Warsaw":["history","art","city"],"Mallorca":["beach","mountain","relax"],"Marseille":["food","beach","adventure"],"Bordeaux":["food","beach","history"],"Victoria":["nature","relax","history"],"Madeira":["mountain","nature","relax"],"Tenerife":["beach","mountain","nature"],"Bermuda":["beach","relax","adventure"],"Nuuk":["nature","art","adventure"],"Tórshavn":["nature","mountain","relax"],"Juneau":["nature","mountain","adventure"],"Fairbanks":["nature","relax","adventure"],"Kona":["nature","adventure","beach"],"Kauai":["mountain","nature","beach"],"Lyon":["food","history","art"],"Valencia":["beach","food","art"],"Cork":["food","history","nature"],"Salt Lake City":["mountain","adventure","nature"],"Atlanta":["city","history","food"],"Dallas":["food","art","city"],"Houston":["art","city","food"],"Minneapolis":["music","nature","art"],"Philadelphia":["history","food","art"],"Pittsburgh":["art","history","nature"],"Detroit":["music","art","history"],"St. Louis":["history","music","food"],"Kansas City":["food","music","art"],"Calgary":["mountain","adventure","city"],"Ottawa":["art","history","relax"],"Monterrey":["mountain","food","adventure"],"Mérida":["history","food","nature"],"Brussels":["food","art","history"],"Frankfurt":["city","art","food"],"Cologne":["history","art","food"],"Stuttgart":["art","food","nature"],"Birmingham":["food","city","art"],"Liverpool":["music","history","art"],"Gothenburg":["food","nature","relax"],"Trondheim":["history","nature","art"],"Panajachel":["nature","mountain","relax"],"Guatemala City":["art","city","history"],"San Salvador":["beach","mountain","adventure"],"Kingston":["music","history","mountain"],"Port of Spain":["music","food","art"],"Caracas":["mountain","city","nature"],"Cali":["music","food","city"],"Guayaquil":["city","relax","nature"],"Fort-de-France":["food","mountain","beach"],"Pointe-à-Pitre":["beach","nature","mountain"],"Hilo":["nature","mountain","adventure"],"Seward":["nature","adventure","mountain"],"Denali Park":["nature","mountain","adventure"],"Sitka":["nature","history","adventure"],"Savannah":["history","food","relax"],"Asheville":["mountain","food","art"],"Memphis":["music","food","history"],"San Antonio":["history","food","relax"],"Albuquerque":["adventure","mountain","art"],"Sedona":["mountain","relax","nature"],"Tucson":["nature","mountain","adventure"],"Palm Springs":["relax","art","nature"],"Santa Barbara":["beach","food","art"],"Monterey":["nature","beach","art"],"Napa":["food","relax","art"],"Lake Tahoe":["mountain","adventure","beach"],"Yosemite Valley":["mountain","nature","adventure"],"Grand Canyon Village":["nature","mountain","adventure"],"Zion":["mountain","adventure","nature"],"Moab":["adventure","mountain","nature"],"Aspen":["mountain","adventure","relax"],"Bozeman":["mountain","nature","adventure"],"Boise":["adventure","relax","nature"],"West Glacier":["mountain","nature","adventure"],"Bar Harbor":["nature","food","mountain"],"Portland, Maine":["food","history","beach"],"Burlington":["mountain","nature","art"],"Provincetown":["beach","nature","music"],"Newport":["history","beach","art"],"Baltimore":["history","food","city"],"Raleigh":["food","relax","city"],"Tampa":["beach","food","relax"],"Naples":["beach","relax","nature"],"Charlotte":["food","city","adventure"],"Louisville":["food","history","music"],"Mackinac Island":["history","relax","nature"],"Madison":["art","nature","music"],"Duluth":["nature","mountain","adventure"],"Banff Lake Louise":["mountain","nature","relax"],"Edmonton":["art","music","mountain"],"Jasper":["nature","mountain","adventure"],"Whistler":["adventure","mountain","relax"],"Winnipeg":["art","nature","history"],"Niagara Falls":["nature","adventure","relax"],"St. John's":["nature","history","music"],"Playa del Carmen":["beach","music","relax"],"Cozumel":["beach","adventure","nature"],"Puebla":["history","food","art"],"Mazatlán":["beach","food","history"],"La Paz":["nature","adventure","beach"],"Guanajuato":["art","history","music"],"Querétaro":["history","food","art"],"Acapulco":["beach","music","adventure"],"San Cristóbal de las Casas":["art","history","mountain"],"Puerto Escondido":["beach","adventure","relax"],"Puerto Plata":["beach","mountain","adventure"],"St. Thomas":["beach","relax","adventure"],"Tortola":["beach","adventure","relax"],"Manuel Antonio":["beach","nature","mountain"],"Monteverde":["nature","adventure","mountain"],"La Fortuna":["nature","relax","mountain"],"Tamarindo":["beach","adventure","music"],"Bocas del Toro":["beach","nature","adventure"],"San Pedro":["beach","adventure","relax"],"Tikal":["history","nature","adventure"],"Santa Marta":["beach","nature","mountain"],"Arequipa":["history","mountain","art"],"Machu Picchu":["history","mountain","nature"],"Galápagos":["nature","adventure","beach"],"Lanzarote":["beach","nature","mountain"],"Gran Canaria":["beach","nature","relax"],"Antwerp":["art","city","food"],"Ghent":["history","art","food"],"The Hague":["art","beach","city"],"Rotterdam":["art","city","food"],"Utrecht":["history","relax","art"],"Luxembourg":["history","nature","art"],"Strasbourg":["history","food","art"],"Lille":["food","art","city"],"Rouen":["history","art","food"],"Mont-Saint-Michel":["history","nature","art"],"Rennes":["history","food","beach"],"Reims":["food","history","art"],"Dijon":["food","history","relax"],"Tours":["history","food","relax"],"Chamonix":["mountain","adventure","nature"],"Annecy":["mountain","relax","nature"],"Avignon":["history","food","art"],"Cannes":["beach","art","relax"],"Montpellier":["city","beach","food"],"Toulouse":["food","art","city"],"Biarritz":["beach","adventure","food"],"San Sebastián":["food","beach","relax"],"Bilbao":["art","food","city"],"Santiago de Compostela":["history","food","art"],"Granada, Spain":["history","food","art"],"Málaga":["beach","art","food"],"Córdoba":["history","art","relax"],"Ibiza":["beach","music","relax"],"Menorca":["beach","relax","mountain"],"Sintra":["history","art","mountain"],"Lagos":["beach","adventure","nature"],"Faro":["beach","nature","relax"],"Oxford":["history","art","relax"],"Cambridge":["history","art","relax"],"Bath":["history","relax","art"],"Bristol":["art","music","city"],"York":["history","art","food"],"Cardiff":["history","mountain","city"],"Belfast":["history","art","nature"],"Inverness":["nature","mountain","history"],"Portree":["nature","mountain","adventure"],"Windermere":["mountain","nature","relax"],"St Ives":["beach","art","relax"],"Brighton":["beach","music","art"],"Killarney":["nature","mountain","relax"],"Kilkenny":["history","music","food"],"Lerwick":["nature","history","mountain"],"Kirkwall":["history","nature","art"],"Malmö":["city","food","art"],"Aarhus":["art","food","city"],"Stavanger":["mountain","nature","adventure"],"Tromsø":["nature","adventure","mountain"],"Svolvær":["mountain","nature","adventure"],"Akureyri":["nature","mountain","adventure"],"Vík":["nature","beach","mountain"],"Heidelberg":["history","art","nature"],"Nuremberg":["history","food","art"],"Dresden":["art","history","city"],"Leipzig":["music","art","history"],"Innsbruck":["mountain","adventure","city"],"Hallstatt":["mountain","relax","nature"],"Graz":["food","history","art"],"Lucerne":["mountain","relax","art"],"Interlaken":["adventure","mountain","nature"],"Zermatt":["mountain","adventure","relax"],"Bern":["history","art","relax"],"Lausanne":["art","mountain","food"],"Turin":["food","art","mountain"],"Genoa":["food","history","beach"],"Bologna":["food","history","art"],"Verona":["history","art","music"],"Como":["relax","mountain","art"],"Monterosso":["beach","food","mountain"],"Pisa":["history","art","relax"],"Siena":["history","food","art"],"Ljubljana":["food","relax","art"],"Lake Bled":["relax","mountain","nature"],"Bratislava":["history","food","music"],"Brno":["music","food","art"],"Český Krumlov":["history","art","relax"],"Wrocław":["art","history","music"],"Gdańsk":["history","beach","food"],"Turku":["history","relax","nature"],"Rovaniemi":["nature","adventure","relax"],"Visby":["history","beach","relax"],"Vilnius":["history","art","music"]};
+var THEMES=[{k:'beach',l:'Beaches'},{k:'mountain',l:'Mountains and hiking'},{k:'food',l:'Food and drink'},{k:'history',l:'History'},{k:'art',l:'Art and culture'},{k:'music',l:'Music and nightlife'},{k:'nature',l:'Nature and wildlife'},{k:'adventure',l:'Adventure'},{k:'city',l:'City life'},{k:'relax',l:'Relaxation'}];
+var TL={};THEMES.forEach(function(t){TL[t.k]=t.l;});
+var active=[],mode='any';
+function matches(c){
+  if(!active.length)return true;
+  return mode==='all'?active.every(function(t){return c.th.indexOf(t)>=0;}):active.some(function(t){return c.th.indexOf(t)>=0;});
+}
 var PRI=['London','Paris','Rome','Tokyo','Honolulu','Rio de Janeiro','Cairo','Mexico City','Cancun','Reykjavik','Lima','Buenos Aires','Seoul','Athens','Vancouver','Anchorage','San Juan','San José','Lisbon','Barcelona','Dublin','Amsterdam','Edinburgh','Copenhagen','Prague'];
 CITIES.forEach(function(c,i){
   c.i=i;
@@ -504,6 +550,7 @@ CITIES.forEach(function(c,i){
   c.b=c.t<=5.25?5:(c.t<=10.25?10:15);
   c.hrs=(Math.round(c.t*2)/2)+' h';
   c.z=c.z||1;
+  c.th=THEME_MAP[c.n]||[];
   c.p=PRI.indexOf(c.n);
   if(c.p<0)c.p=100+c.z*10+c.i/100;
 });
@@ -519,6 +566,12 @@ function dest(p,brg,d){
 function hit(a,b,pad){return a.x<b.x+b.w+pad&&a.x+a.w+pad>b.x&&a.y<b.y+b.h+pad&&a.y+a.h+pad>b.y;}
 
 var hl=-1,sel=-1,maps=[];
+function clearSel(){
+  sel=-1;
+  d3.selectAll('.row').classed('sel',false);
+  maps.forEach(function(m){m.draw();});
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel>=0)clearSel();});
 function setHl(i){
   if(i===hl)return;
   hl=i;
@@ -571,6 +624,29 @@ function makeMap(host,o){
   }
   function sx(p){return [T.applyX(p[0]),T.applyY(p[1])];}
 
+  var tipEl=o.tip?document.getElementById('tip'):null,tipFor=-2;
+  function updateTip(cw){
+    if(!tipEl)return;
+    var c=sel>=0?CITIES[sel]:null,css=null;
+    if(c){var p=sx(proj([c.lo,c.la]));if(p[0]>=0&&p[0]<=W&&p[1]>=0&&p[1]<=H)css=[p[0]*cw/W,p[1]*cw/W];}
+    if(!css){tipEl.hidden=true;return;}
+    if(tipFor!==sel){
+      tipFor=sel;
+      tipEl.textContent='';
+      var x=document.createElement('button');x.type='button';x.className='x';x.setAttribute('aria-label','Close');x.textContent='\u00d7';x.onclick=clearSel;
+      var h=document.createElement('div');h.className='th';h.textContent=c.n+', '+c.c;
+      var m=document.createElement('div');m.className='tm';m.textContent='about '+c.hrs+' \u00b7 '+Math.round(c.mi).toLocaleString()+' mi';
+      var w=document.createElement('div');w.textContent=c.w;
+      var tg=document.createElement('div');tg.className='tg';
+      c.th.forEach(function(t){var sp=document.createElement('span');sp.className='tag';sp.textContent=TL[t];tg.appendChild(sp);});
+      tipEl.appendChild(x);tipEl.appendChild(h);tipEl.appendChild(m);tipEl.appendChild(w);tipEl.appendChild(tg);
+    }
+    tipEl.hidden=false;
+    var tw=tipEl.offsetWidth,th=tipEl.offsetHeight;
+    var left=clamp(css[0]-tw/2,8,Math.max(8,cw-tw-8)),top=css[1]-th-18;
+    if(top<8)top=css[1]+18;
+    tipEl.style.left=left+'px';tipEl.style.top=top+'px';
+  }
   function draw(){
     gMap.attr('transform',T.toString());
     var node=svg.node(),cw=node.clientWidth||W,u=W/cw,fsU=o.fs*u,lh=fsU*1.55,r=4.6*u;
@@ -610,8 +686,9 @@ function makeMap(host,o){
     }
     var now=performance.now(),vis={},view={};
     o.cities.forEach(function(c){
+      if(!matches(c))return;
       var big=c.i===hl||c.i===sel;
-      var zok=o.showAll||c.z<=T.k+0.001;
+      var zok=o.showAll||active.length>0||c.z<=T.k+0.001;
       var p=sx(proj([c.lo,c.la]));
       if(p[0]>=0&&p[0]<=W&&p[1]>=0&&p[1]<=H)view[c.i]=zok?1:0;
       if(!zok&&!big)return;
@@ -655,6 +732,7 @@ function makeMap(host,o){
         occ.push(spot);
         var lg=labels.append('g');
         if(it.age<450)lg.attr('class','pop').style('animation-delay',(-it.age)+'ms');
+        if(it.c)lg.style('cursor','pointer').on('click',function(e){e.stopPropagation();selectFromMap(it.c.i);});
         lg.append('rect').attr('class','chip').attr('x',spot.x).attr('y',spot.y).attr('width',lw).attr('height',lh).attr('rx',4*u);
         var t=lg.append('text').attr('x',spot.x+5*u).attr('y',spot.y+lh/2).attr('dominant-baseline','central').attr('font-size',fsU);
         t.append('tspan').attr('class','nm').text(it.name);
@@ -669,10 +747,11 @@ function makeMap(host,o){
         dg.append('circle').attr('class','dot b'+it.c.b).attr('cx',px).attr('cy',py).attr('r',it.r).attr('stroke',(it.c.i===hl||it.c.i===sel)?'var(--ink)':'var(--card)').attr('stroke-width',((it.c.i===hl||it.c.i===sel)?2.2:1.5)*u);
         dg.append('circle').attr('cx',px).attr('cy',py).attr('r',(COARSE?17:11)*u).attr('fill','transparent');
         dg.append('title').text(it.c.n+', '+it.c.c+' · about '+it.hrs);
-        (function(i){dg.on('mouseenter',function(){setHl(i);}).on('mouseleave',function(){setHl(-1);});})(it.c.i);
+        (function(i){dg.on('mouseenter',function(){setHl(i);}).on('mouseleave',function(){setHl(-1);}).on('click',function(e){e.stopPropagation();selectFromMap(i);});})(it.c.i);
       }
     });
     m.remove();
+    if(o.tip)updateTip(cw);
   }
 
   function zoomBox(lo0,la0,lo1,la1,instant){
@@ -696,7 +775,7 @@ function makeMap(host,o){
 
 var WW=1200,WH=NARROW?1100:800;
 var worldProj=d3.geoMercator().rotate([20,0]).center([0,19.5]).scale(WW/(2*Math.PI)).translate([WW/2,WH/2]);
-var world=makeMap(document.getElementById('world'),{W:WW,H:WH,proj:worldProj,cities:CITIES,zoomable:true,fs:12.5,grat:[30,30],ringMode:'south',onVisible:queueList,label:'World map with 5, 10 and 15 hour flight-time curves from Chicago and 25 destination cities'});
+var world=makeMap(document.getElementById('world'),{W:WW,H:WH,proj:worldProj,cities:CITIES,zoomable:true,fs:12.5,grat:[30,30],ringMode:'south',onVisible:queueList,tip:true,label:'World map with 5, 10 and 15 hour flight-time curves from Chicago and 25 destination cities'});
 
 document.getElementById('zWorld').onclick=function(){world.svg.transition().duration(600).call(world.zoom.transform,d3.zoomIdentity);};
 document.getElementById('zNA').onclick=function(){world.zoomBox(-170,24,-52,72);};
@@ -712,7 +791,7 @@ function queueList(v){pend=v;if(!raf)raf=requestAnimationFrame(function(){raf=0;
 function renderList(view){
   var ids=Object.keys(view).map(Number);
   ids.sort(function(a,b){return asc?CITIES[a].km-CITIES[b].km:CITIES[b].km-CITIES[a].km;});
-  var idsKey=(asc?'a':'d')+ids.map(function(i){return i+':'+view[i];}).join(',');
+  var idsKey=(asc?'a':'d')+active.join('.')+mode+'/'+ids.map(function(i){return i+':'+view[i];}).join(',');
   if(idsKey!==lastIdsKey){lastIdsKey=idsKey;var si=ids.indexOf(sel);page=si>=0?Math.floor(si/PAGE):0;}
   var pages=Math.max(1,Math.ceil(ids.length/PAGE));
   page=clamp(page,0,pages-1);
@@ -721,10 +800,11 @@ function renderList(view){
   lastKey=key;
   updatePager(ids.length,pages);
   var plotted=ids.filter(function(i){return view[i];}).length;
-  d3.select('#count').text(ids.length+' of '+CITIES.length+' cities in view, '+plotted+' plotted. Filled dot: on the map. Hollow dot: zoom in to plot it.');
+  var tot=active.length?CITIES.filter(matches).length:CITIES.length;
+  d3.select('#count').text(active.length?ids.length+' in view. '+tot+' of '+CITIES.length+' cities match your themes, and all of them are plotted.':ids.length+' of '+CITIES.length+' cities in view, '+plotted+' plotted. Filled dot: on the map. Hollow dot: zoom in to plot it.');
   var tb=d3.select('#tb');
   tb.selectAll('*').remove();
-  if(!ids.length){tb.append('tr').append('td').attr('colspan',5).attr('class','empty').text('No cities in this part of the map. Zoom out or pan.');return;}
+  if(!ids.length){tb.append('tr').append('td').attr('colspan',6).attr('class','empty').text('No matching cities in this part of the map. Zoom out, pan, or change the themes.');return;}
   ids.slice(page*PAGE,page*PAGE+PAGE).forEach(function(i){
     var c=CITIES[i];
     var tr=tb.append('tr').attr('class','row'+(i===hl?' on':'')+(i===sel?' sel':'')).attr('tabindex',0).attr('data-i',i);
@@ -732,9 +812,11 @@ function renderList(view){
     cn.append('span').attr('class','dm b'+c.b+(view[i]?' on':''));
     cn.append('span').text(c.n);
     cn.append('small').text(c.c);
-    tr.append('td').attr('class','num').attr('title',Math.round(c.km).toLocaleString()+' km').text(Math.round(c.mi).toLocaleString()+' mi');
-    tr.append('td').attr('class','num').text('about '+c.hrs);
+    tr.append('td').attr('class','num dd').attr('title',Math.round(c.km).toLocaleString()+' km').text(Math.round(c.mi).toLocaleString()+' mi');
+    tr.append('td').attr('class','num ft').text('about '+c.hrs);
     tr.append('td').attr('class','rg b'+c.b).text(RGL[c.b]);
+    var thc=tr.append('td').attr('class','hh');
+    c.th.forEach(function(t){thc.append('span').attr('class','tag'+(active.indexOf(t)>=0?' on':'')).text(TL[t]);});
     tr.append('td').attr('class','why').text(c.w);
     tr.on('mouseenter',function(){setHl(i);}).on('mouseleave',function(){setHl(-1);})
       .on('click',function(){pick(i);})
@@ -749,6 +831,33 @@ function updatePager(n,pages){
 }
 document.getElementById('pgprev').onclick=function(){if(page>0){page--;renderList(lastView);}};
 document.getElementById('pgnext').onclick=function(){page++;renderList(lastView);};
+var chipsEl=d3.select('#chips');
+THEMES.forEach(function(t){
+  var n=CITIES.filter(function(c){return c.th.indexOf(t.k)>=0;}).length;
+  var b=chipsEl.append('button').attr('type','button').attr('class','chip').attr('data-k',t.k).attr('aria-pressed','false');
+  b.append('span').text(t.l);
+  b.append('small').text(n);
+  b.on('click',function(){var i=active.indexOf(t.k);if(i>=0)active.splice(i,1);else active.push(t.k);onFilter();});
+});
+function onFilter(){
+  d3.selectAll('.chip').attr('aria-pressed',function(){return active.indexOf(this.dataset.k)>=0?'true':'false';});
+  d3.select('#fClear').classed('off',!active.length);
+  d3.select('#mAny').attr('aria-pressed',mode==='any'?'true':'false');
+  d3.select('#mAll').attr('aria-pressed',mode==='all'?'true':'false');
+  if(sel>=0&&!matches(CITIES[sel]))sel=-1;
+  maps.forEach(function(m){m.draw();});
+}
+document.getElementById('mAny').onclick=function(){mode='any';onFilter();};
+document.getElementById('mAll').onclick=function(){mode='all';onFilter();};
+document.getElementById('fClear').onclick=function(){active.length=0;onFilter();};
+function selectFromMap(i){
+  sel=i;
+  var ids=Object.keys(lastView).map(Number).sort(function(a,b){return asc?CITIES[a].km-CITIES[b].km:CITIES[b].km-CITIES[a].km;});
+  var ix=ids.indexOf(i);
+  if(ix>=0){page=Math.floor(ix/PAGE);lastKey='';renderList(lastView);}
+  d3.selectAll('.row').classed('sel',function(){return +this.dataset.i===sel;});
+  world.draw();
+}
 function pick(i){
   sel=i;
   d3.selectAll('.row').classed('sel',function(){return +this.dataset.i===sel;});
