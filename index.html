@@ -206,8 +206,15 @@ tr.row:focus-visible{outline:2px solid var(--t5);outline-offset:-2px}
 <style>
 .note{margin-top:28px;max-width:78ch;font-size:14px;color:var(--muted)}
 .note b{color:var(--ink);font-weight:600}
+.share{display:flex;align-items:center;gap:16px;margin-top:24px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.share img{background:#fff;padding:6px;border-radius:8px;border:1px solid var(--line);flex:none}
+.share p{margin:0}.share a{color:var(--ink)}
 </style>
 <p class="note" id="note"></p>
+<footer class="share">
+  <img src="qr-code.png" alt="QR code linking to this map" width="96" height="96">
+  <p>Scan to open this map on your phone.<br><a href="https://ccozzi13.github.io/graduation-trip-planning/">ccozzi13.github.io/graduation-trip-planning</a></p>
+</footer>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
