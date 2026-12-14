@@ -951,7 +951,7 @@ function renderInset(host,c){
   svg.append('circle').attr('class','me').attr('cx',me[0]).attr('cy',me[1]).attr('r',5.5);
   svg.append('text').attr('x',me[0]+(me[0]>W-120?-14:14)).attr('text-anchor',me[0]>W-120?'end':'start').attr('y',me[1]+4).style('font-weight','600').style('font-size','13px').text(c.n);
 }
-function badPhoto(t){return /map|flag|logo|coat of arms|seal|locator|diagram|plan |chart|poster|stamp|sign|portrait|statue of/i.test(t);}
+function badPhoto(t){return /map|flag|logo|coat of arms|seal|locator|diagram|plan\b|chart|graph|poster|stamp|sign\b|portrait|statue|military|army|navy|air force|aircraft|airplane|plane\b|fighter|soldier|war\b|gas station|petrol|fuel|census|climate|population|election|crest|emblem|banner|icon|svg|stadium|arena|bus\b|truck|car\b|cars\b|office|train|locomotive|highway|interstate/i.test(t);}
 function loadPhotos(c,grid,cred){
   var rg=REGION[c.n];
   var country=rg[0]==='s'?'United States':rg[2];
@@ -973,23 +973,40 @@ function loadPhotos(c,grid,cred){
   grid.textContent='';
   grid.style.setProperty('--cols',4);for(var k=0;k<8;k++)grid.appendChild(el('figure','sk'));
   cred.textContent='Loading photos…';
-  var q='"'+c.n.split(',')[0]+'" '+country+' filetype:bitmap';
-  var url='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=60&gsrsearch='+encodeURIComponent(q)+'&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=900&iiextmetadatafilter=Artist|LicenseShortName';
-  fetch(url).then(function(r){return r.json();}).then(function(j){
-    var pages=j.query?Object.keys(j.query.pages).map(function(k){return j.query.pages[k];}):[];
-    pages.sort(function(a,b){return a.index-b.index;});
-    var out=[];
+  var place=c.n.replace(/,/g,' ');
+  var regionName=rg[0]==='s'?rg[2]:country;
+  var API='https://en.wikipedia.org/w/api.php?format=json&origin=*&action=query';
+  var IMG='&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=900&iiextmetadatafilter=Artist|LicenseShortName';
+  function good(p){
+    var ii=p.imageinfo&&p.imageinfo[0];if(!ii)return null;
+    var t=p.title.replace(/^File:/,'');
+    if(ii.mime!=='image/jpeg'||ii.width<900||ii.width<ii.height*1.15||ii.width>ii.height*2.4||badPhoto(t))return null;
+    var md=ii.extmetadata||{};
+    var art=md.Artist?String(md.Artist.value).replace(/<[^>]*>/g,'').trim():'';
+    if(art.length>40)art=art.slice(0,38)+'\u2026';
+    return {url:ii.thumburl||ii.url,title:t.replace(/\.[a-z]+$/i,''),page:ii.descriptionurl,artist:art,lic:md.LicenseShortName?md.LicenseShortName.value:'see page'};
+  }
+  function collect(j,out,seen){
+    var pages=j&&j.query&&j.query.pages?Object.keys(j.query.pages).map(function(k){return j.query.pages[k];}):[];
+    pages.sort(function(a,b){return (a.index||0)-(b.index||0);});
     pages.forEach(function(p){
-      var ii=p.imageinfo&&p.imageinfo[0];if(!ii||out.length>=8)return;
-      if(ii.mime!=='image/jpeg'||ii.width<1000||ii.width<ii.height*1.15||badPhoto(p.title))return;
-      var md=ii.extmetadata||{};
-      var art=md.Artist?String(md.Artist.value).replace(/<[^>]*>/g,'').trim():'';
-      if(art.length>40)art=art.slice(0,38)+'…';
-      out.push({url:ii.thumburl||ii.url,title:p.title.replace(/^File:/,'').replace(/\.[a-z]+$/i,''),page:ii.descriptionurl,artist:art,lic:md.LicenseShortName?md.LicenseShortName.value:'see page'});
+      if(out.length>=8||seen[p.title])return;
+      var g=good(p);if(g){seen[p.title]=1;out.push(g);}
     });
+  }
+  var out=[],seen={};
+  fetch(API+'&list=search&srsearch='+encodeURIComponent(place+' '+regionName)+'&srnamespace=0&srlimit=1').then(function(r){return r.json();}).then(function(j){
+    var hit=j.query&&j.query.search&&j.query.search[0];
+    if(!hit)return null;
+    return fetch(API+'&generator=images&gimlimit=120&redirects=1&titles='+encodeURIComponent(hit.title)+IMG).then(function(r){return r.json();}).then(function(j2){collect(j2,out,seen);});
+  }).catch(function(){}).then(function(){
+    if(out.length>=8)return;
+    var q='"'+c.n.split(',')[0]+'" '+country+' filetype:bitmap';
+    return fetch('https://commons.wikimedia.org/w/api.php?format=json&origin=*&action=query&generator=search&gsrnamespace=6&gsrlimit=60&gsrsearch='+encodeURIComponent(q)+IMG).then(function(r){return r.json();}).then(function(j3){collect(j3,out,seen);}).catch(function(){});
+  }).then(function(){
     photoCache[key]=out;
     if(guideFor===c.i)paint(out);
-  }).catch(function(){if(guideFor===c.i)paint([]);});
+  });
 }
 function randomCity(){
   var pool=CITIES.filter(matches);
