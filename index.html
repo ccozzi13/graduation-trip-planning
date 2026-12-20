@@ -630,7 +630,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel>=0)clea
 function setHl(i){
   if(i===hl)return;
   hl=i;
-  maps.forEach(function(m){m.draw();});
+  maps.forEach(function(m){m.request();});
   d3.selectAll('.row').classed('on',function(){return +this.dataset.i===hl;});
 }
 
@@ -640,11 +640,14 @@ function makeMap(host,o){
   svg.append('rect').attr('class','ocean').attr('width',W).attr('height',H);
   var gMap=svg.append('g');
   var path=d3.geoPath(proj);
-  gMap.append('path').attr('class','grat').datum(d3.geoGraticule().step(o.grat)()).attr('d',path);
-  var landP=gMap.append('path').attr('class','land');
+  var gratData=d3.geoGraticule().step(o.grat)();
+  var gratP=gMap.append('path').attr('class','grat').datum(gratData).attr('d',path);
+  var coarseP=gMap.append('path').attr('class','land').style('display','none');
+  var landP=gMap.append('path').attr('class','land').style('display','none');
   var gHi=svg.insert('g',function(){return gMap.node();}).style('display','none');
+  var gHiGrat=gHi.append('path').attr('class','grat');
   var gHiPath=gHi.append('path').attr('class','land');
-  var hiFC=null,hiTimer=0,hiPolys=null;
+  var hiFC=null,hiTimer=0,hiPolys=null,midPolys=null,coarseOk=false,midOk=false;
   var half=Math.PI*proj.scale();
   var rings=RINGS.map(function(r){
     var rad=(r.h-OVH)*SPEED/R,d='',prev=null,pts=[];
@@ -662,7 +665,7 @@ function makeMap(host,o){
   if(o.zoomable){
     zoom=d3.zoom().scaleExtent([1,96]).translateExtent([[0,0],[W,H]]).extent([[0,0],[W,H]])
       .filter(function(e){return e.type==='wheel'?(e.ctrlKey||e.metaKey):!e.button;})
-      .on('zoom',function(e){T=e.transform;if(T.k>=3)needHi();hiBegin();draw();});
+      .on('zoom',function(e){T=e.transform;if(T.k>=3)needHi();gMap.attr('transform',T.toString());hiBegin();request();});
     svg.call(zoom).on('dblclick.zoom',null).style('touch-action','pan-y');
     svg.on('pointerenter.hi',function(){needHi();});svg.on('touchstart.hi',function(){needHi();},{passive:true});
   }
@@ -676,37 +679,44 @@ function makeMap(host,o){
         arr.push({c:c,b:[b[0][0],b[0][1],b[1][0],b[1][1]]});
       });
     });
-    hiPolys=arr;
+    return arr;
   }
+  // Which land layer is showing: 'coarse' (110m, light, used while moving), 'mid' (50m, whole world, static),
+  // 'dyn' (only the polygons in view, from 50m or 10m, re-projected once the map settles).
+  function showLayers(w){
+    coarseP.style('display',w==='coarse'?null:'none');
+    landP.style('display',w==='mid'?null:'none');
+    gHi.style('display',w==='dyn'?null:'none');
+    gratP.style('display',w==='dyn'?'none':null);
+  }
+  function restLayer(){return midOk?'mid':(coarseOk?'coarse':'none');}
   function hiBegin(){
     clearTimeout(hiTimer);
-    landP.style('display',null);gHi.style('display','none');
-    if(hiFC&&T.k>=5)hiTimer=setTimeout(renderHi,150);
+    showLayers(coarseOk?'coarse':restLayer());
+    hiTimer=setTimeout(settle,150);
   }
-  function renderHi(){
-    if(!hiFC||T.k<5)return;
+  function settle(){
+    var src=(T.k>=5&&hiPolys)?hiPolys:(T.k>=2.5?midPolys:null);
+    if(!src){showLayers(restLayer());return;}
     var tr=proj.translate();
     var hp=d3.geoMercator().rotate(proj.rotate()).center(proj.center()).scale(proj.scale()*T.k).translate([T.k*tr[0]+T.x,T.k*tr[1]+T.y]).clipExtent([[-30,-30],[W+30,H+30]]);
-    var geom=hiFC,vis=null;
-    if(hiPolys){
-      var lo0=1e9,lo1=-1e9,la0=1e9,la1=-1e9,ok=true,prevLo=null;
-      for(var gx=0;gx<=8&&ok;gx++)for(var gy=0;gy<=8;gy++){
-        var ll=hp.invert([-30+(W+60)*gx/8,-30+(H+60)*gy/8]);
-        if(!ll||!isFinite(ll[0])||!isFinite(ll[1])){ok=false;break;}
-        if(ll[0]<lo0)lo0=ll[0];if(ll[0]>lo1)lo1=ll[0];if(ll[1]<la0)la0=ll[1];if(ll[1]>la1)la1=ll[1];
-      }
-      if(ok&&lo1-lo0<120&&!(lo0<-150&&lo1>150)){
-        var padv=0.5;lo0-=padv;lo1+=padv;la0-=padv;la1+=padv;
-        vis=[];
-        for(var pi=0;pi<hiPolys.length;pi++){
-          var hb=hiPolys[pi].b;
-          if(hb[0]>hb[2]||(hb[0]<=lo1&&hb[2]>=lo0&&hb[1]<=la1&&hb[3]>=la0))vis.push(hiPolys[pi].c);
-        }
-        geom={type:'MultiPolygon',coordinates:vis};
-      }
+    var lo0=1e9,lo1=-1e9,la0=1e9,la1=-1e9,ok=true;
+    for(var gx=0;gx<=8&&ok;gx++)for(var gy=0;gy<=8;gy++){
+      var ll=hp.invert([-30+(W+60)*gx/8,-30+(H+60)*gy/8]);
+      if(!ll||!isFinite(ll[0])||!isFinite(ll[1])){ok=false;break;}
+      if(ll[0]<lo0)lo0=ll[0];if(ll[0]>lo1)lo1=ll[0];if(ll[1]<la0)la0=ll[1];if(ll[1]>la1)la1=ll[1];
     }
-    gHiPath.attr('d',d3.geoPath(hp)(geom));
-    gHi.style('display',null);landP.style('display','none');
+    var coords=[];
+    var cull=ok&&lo1-lo0<120&&!(lo0<-150&&lo1>150);
+    if(cull){lo0-=0.5;lo1+=0.5;la0-=0.5;la1+=0.5;}
+    for(var pi=0;pi<src.length;pi++){
+      var b=src[pi].b;
+      if(!cull||b[0]>b[2]||(b[0]<=lo1&&b[2]>=lo0&&b[1]<=la1&&b[3]>=la0))coords.push(src[pi].c);
+    }
+    var gp=d3.geoPath(hp);
+    gHiGrat.attr('d',gp(gratData));
+    gHiPath.attr('d',gp({type:'MultiPolygon',coordinates:coords}));
+    showLayers('dyn');
   }
   function sx(p){return [T.applyX(p[0]),T.applyY(p[1])];}
 
@@ -734,16 +744,24 @@ function makeMap(host,o){
     if(top<8)top=css[1]+18;
     tipEl.style.left=left+'px';tipEl.style.top=top+'px';
   }
+  var wcache={},drawQ=0;
+  function request(){if(!drawQ)drawQ=requestAnimationFrame(function(){drawQ=0;draw();});}
   function draw(){
+    if(drawQ){cancelAnimationFrame(drawQ);drawQ=0;}
     gMap.attr('transform',T.toString());
     var node=svg.node(),cw=node.clientWidth||W,u=W/cw,fsU=o.fs*u,lh=fsU*1.55,r=4.6*u;
     gOver.selectAll('*').remove();
     var m=gOver.append('text').attr('font-size',fsU).attr('visibility','hidden');
+    var fsK=fsU.toFixed(2);
     function measure(it){
-      m.text(null);
-      m.append('tspan').attr('class','nm').text(it.name);
-      if(it.hrs)m.append('tspan').attr('class','hr').text(' '+it.hrs);
-      return m.node().getBBox().width+10*u;
+      var key='n|'+fsK+'|'+it.name+'|'+(it.hrs||''),w=wcache[key];
+      if(w===undefined){
+        m.text(null);
+        m.append('tspan').attr('class','nm').text(it.name);
+        if(it.hrs)m.append('tspan').attr('class','hr').text(' '+it.hrs);
+        w=wcache[key]=m.node().getBBox().width;
+      }
+      return w+10*u;
     }
     var occ=[],inview=function(p){return p[0]>-10&&p[0]<W+10&&p[1]>-10&&p[1]<H+10;};
 
@@ -759,8 +777,9 @@ function makeMap(host,o){
       }
       if(!inview(p))return;
       var txt=o.ringMode==='south'?rg.h+' h':rg.h+' h from Chicago';
-      m.text(txt);
-      var w=m.node().getBBox().width+14*u;
+      var pk='p|'+fsK+'|'+txt,pw=wcache[pk];
+      if(pw===undefined){m.text(txt);pw=wcache[pk]=m.node().getBBox().width;}
+      var w=pw+14*u;
       pills.push({k:rg.k,txt:txt,x:p[0]-w/2,y:p[1]-lh/2,w:w,h:lh});
       occ.push({x:p[0]-w/2,y:p[1]-lh/2,w:w,h:lh});
     });
@@ -855,7 +874,7 @@ function makeMap(host,o){
     var k=clamp(Math.max(T.k,Math.max(3,c.z*1.4)),1,96);
     svg.transition().duration(800).call(zoom.transform,d3.zoomIdentity.translate(W/2-k*p[0],H/2-k*p[1]).scale(k));
   }
-  var api={svg:svg,draw:draw,zoom:zoom,zoomBox:zoomBox,focusOn:focusOn,setLand:function(fc){landP.datum(fc).attr('d',path);},setHi:function(fc){hiFC=fc;hiPolys=null;hiBegin();setTimeout(function(){buildPolys(fc);},0);}};
+  var api={svg:svg,draw:draw,request:request,zoom:zoom,zoomBox:zoomBox,focusOn:focusOn,setCoarse:function(fc){coarseP.datum(fc).attr('d',path);coarseOk=true;if(!midOk)showLayers('coarse');},setLand:function(fc){landP.datum(fc).attr('d',path);midOk=true;setTimeout(function(){midPolys=buildPolys(fc);settle();},0);},setHi:function(fc){hiFC=fc;setTimeout(function(){hiPolys=buildPolys(fc);settle();},0);}};
   maps.push(api);
   return api;
 }
@@ -1145,6 +1164,11 @@ function needStates(){
   if(stAsked)return;stAsked=true;
   fetch('states-10m.json').then(function(r){return r.json();}).then(function(u){STATES=topojson.feature(u,u.objects.states).features;refreshGuide();}).catch(function(){stAsked=false;});
 }
+fetch('countries-110m.json').then(function(r){return r.json();}).then(function(t0){
+  var f0=topojson.feature(t0,t0.objects.countries);
+  f0={type:'FeatureCollection',features:f0.features.filter(function(f){return (!f.properties||f.properties.name!=='Antarctica')&&d3.geoArea(f)<2*Math.PI;})};
+  maps.forEach(function(m){m.setCoarse(f0);});
+}).catch(function(){});
 fetch('countries-50m.json').then(function(r){return r.json();}).then(function(topo){
   var fc=topojson.feature(topo,topo.objects.countries);
   fc={type:'FeatureCollection',features:fc.features.filter(function(f){return !f.properties||f.properties.name!=='Antarctica';})};
