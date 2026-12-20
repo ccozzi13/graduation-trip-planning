@@ -184,6 +184,10 @@ tr.row:focus-visible{outline:2px solid var(--t5);outline-offset:-2px}
 .pager button.off{opacity:.4;cursor:default}
 .pager button:focus-visible{outline:2px solid var(--t5);outline-offset:2px}
 </style>
+<section class="guide" id="guide" aria-live="polite" aria-label="City guide">
+  <div class="ghead"><div class="gempty">Select a city on the map or in the table to see its guide: photos, things to do, and where it sits in its country.</div><button type="button" class="rnd" id="rnd0">Random city</button></div>
+</section>
+
 <section class="listcard" aria-label="Cities in view">
   <div class="lhead"><h2 id="ltitle">Cities in view</h2><div class="lgd" aria-label="Legend"><span><i class="dm on"></i>On the map</span><span id="lgHollow"><i class="dm"></i>Zoom in to plot it</span></div></div>
   <div class="search"><input type="search" id="q" placeholder="Search cities, states, countries and descriptions" aria-label="Search cities" autocomplete="off"></div>
@@ -206,10 +210,6 @@ tr.row:focus-visible{outline:2px solid var(--t5);outline-offset:-2px}
       <button type="button" id="pgnext">Next &rarr;</button>
     </div>
   </div>
-</section>
-
-<section class="guide" id="guide" aria-live="polite" aria-label="City guide">
-  <div class="ghead"><div class="gempty">Select a city on the map or in the table to see its guide: photos, things to do, and where it sits in its country.</div><button type="button" class="rnd" id="rnd0">Random city</button></div>
 </section>
 
 <style>
@@ -644,7 +644,7 @@ function makeMap(host,o){
   var landP=gMap.append('path').attr('class','land');
   var gHi=svg.insert('g',function(){return gMap.node();}).style('display','none');
   var gHiPath=gHi.append('path').attr('class','land');
-  var hiFC=null,hiTimer=0;
+  var hiFC=null,hiTimer=0,hiPolys=null;
   var half=Math.PI*proj.scale();
   var rings=RINGS.map(function(r){
     var rad=(r.h-OVH)*SPEED/R,d='',prev=null,pts=[];
@@ -662,8 +662,21 @@ function makeMap(host,o){
   if(o.zoomable){
     zoom=d3.zoom().scaleExtent([1,96]).translateExtent([[0,0],[W,H]]).extent([[0,0],[W,H]])
       .filter(function(e){return e.type==='wheel'?(e.ctrlKey||e.metaKey):!e.button;})
-      .on('zoom',function(e){T=e.transform;hiBegin();draw();});
+      .on('zoom',function(e){T=e.transform;if(T.k>=3)needHi();hiBegin();draw();});
     svg.call(zoom).on('dblclick.zoom',null).style('touch-action','pan-y');
+    svg.on('pointerenter.hi',function(){needHi();});svg.on('touchstart.hi',function(){needHi();},{passive:true});
+  }
+  function buildPolys(fc){
+    var arr=[];
+    fc.features.forEach(function(f){
+      var g=f.geometry;if(!g)return;
+      var list=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+      list.forEach(function(c){
+        var b=d3.geoBounds({type:'Polygon',coordinates:c});
+        arr.push({c:c,b:[b[0][0],b[0][1],b[1][0],b[1][1]]});
+      });
+    });
+    hiPolys=arr;
   }
   function hiBegin(){
     clearTimeout(hiTimer);
@@ -674,7 +687,25 @@ function makeMap(host,o){
     if(!hiFC||T.k<5)return;
     var tr=proj.translate();
     var hp=d3.geoMercator().rotate(proj.rotate()).center(proj.center()).scale(proj.scale()*T.k).translate([T.k*tr[0]+T.x,T.k*tr[1]+T.y]).clipExtent([[-30,-30],[W+30,H+30]]);
-    gHiPath.attr('d',d3.geoPath(hp)(hiFC));
+    var geom=hiFC,vis=null;
+    if(hiPolys){
+      var lo0=1e9,lo1=-1e9,la0=1e9,la1=-1e9,ok=true,prevLo=null;
+      for(var gx=0;gx<=8&&ok;gx++)for(var gy=0;gy<=8;gy++){
+        var ll=hp.invert([-30+(W+60)*gx/8,-30+(H+60)*gy/8]);
+        if(!ll||!isFinite(ll[0])||!isFinite(ll[1])){ok=false;break;}
+        if(ll[0]<lo0)lo0=ll[0];if(ll[0]>lo1)lo1=ll[0];if(ll[1]<la0)la0=ll[1];if(ll[1]>la1)la1=ll[1];
+      }
+      if(ok&&lo1-lo0<120&&!(lo0<-150&&lo1>150)){
+        var padv=0.5;lo0-=padv;lo1+=padv;la0-=padv;la1+=padv;
+        vis=[];
+        for(var pi=0;pi<hiPolys.length;pi++){
+          var hb=hiPolys[pi].b;
+          if(hb[0]>hb[2]||(hb[0]<=lo1&&hb[2]>=lo0&&hb[1]<=la1&&hb[3]>=la0))vis.push(hiPolys[pi].c);
+        }
+        geom={type:'MultiPolygon',coordinates:vis};
+      }
+    }
+    gHiPath.attr('d',d3.geoPath(hp)(geom));
     gHi.style('display',null);landP.style('display','none');
   }
   function sx(p){return [T.applyX(p[0]),T.applyY(p[1])];}
@@ -824,7 +855,7 @@ function makeMap(host,o){
     var k=clamp(Math.max(T.k,Math.max(3,c.z*1.4)),1,96);
     svg.transition().duration(800).call(zoom.transform,d3.zoomIdentity.translate(W/2-k*p[0],H/2-k*p[1]).scale(k));
   }
-  var api={svg:svg,draw:draw,zoom:zoom,zoomBox:zoomBox,focusOn:focusOn,setLand:function(fc){landP.datum(fc).attr('d',path);},setHi:function(fc){hiFC=fc;hiBegin();}};
+  var api={svg:svg,draw:draw,zoom:zoom,zoomBox:zoomBox,focusOn:focusOn,setLand:function(fc){landP.datum(fc).attr('d',path);},setHi:function(fc){hiFC=fc;hiPolys=null;hiBegin();setTimeout(function(){buildPolys(fc);},0);}};
   maps.push(api);
   return api;
 }
@@ -1021,6 +1052,7 @@ function showGuide(i){
   if(i<0||i===guideFor)return;
   guideFor=i;
   var c=CITIES[i],rg=REGION[c.n]||['c','',''],host=document.getElementById('guide');
+  if(rg[0]==='s')needStates();
   host.textContent='';
   var where=rg[0]==='s'?rg[2]+', United States':rg[2];
   var gh=el('div','ghead');gh.appendChild(el('h2',null,c.n));gh.appendChild(rndBtn());host.appendChild(gh);
@@ -1099,18 +1131,25 @@ if(window.ResizeObserver){
   ro.observe(document.getElementById('world'));
 }
 
-fetch('states-10m.json').then(function(r){return r.json();}).then(function(u){STATES=topojson.feature(u,u.objects.states).features;refreshGuide();}).catch(function(){});
+var hiAsked=false,stAsked=false;
+function needHi(){
+  if(hiAsked)return;hiAsked=true;
+  fetch('countries-10m.json').then(function(r){return r.json();}).then(function(t2){
+    var f2=topojson.feature(t2,t2.objects.countries);
+    f2={type:'FeatureCollection',features:f2.features.filter(function(f){return (!f.properties||f.properties.name!=='Antarctica')&&d3.geoArea(f)<2*Math.PI;})};
+    LAND=f2.features.slice();refreshGuide();
+    maps.forEach(function(m){m.setHi(f2);});
+  }).catch(function(){hiAsked=false;});
+}
+function needStates(){
+  if(stAsked)return;stAsked=true;
+  fetch('states-10m.json').then(function(r){return r.json();}).then(function(u){STATES=topojson.feature(u,u.objects.states).features;refreshGuide();}).catch(function(){stAsked=false;});
+}
 fetch('countries-50m.json').then(function(r){return r.json();}).then(function(topo){
   var fc=topojson.feature(topo,topo.objects.countries);
   fc={type:'FeatureCollection',features:fc.features.filter(function(f){return !f.properties||f.properties.name!=='Antarctica';})};
   LAND=fc.features.filter(function(f){return d3.geoArea(f)<2*Math.PI;});refreshGuide();
   maps.forEach(function(m){m.setLand(fc);});
-  fetch('countries-10m.json').then(function(r){return r.json();}).then(function(t2){
-    var f2=topojson.feature(t2,t2.objects.countries);
-    f2={type:'FeatureCollection',features:f2.features.filter(function(f){return (!f.properties||f.properties.name!=='Antarctica')&&d3.geoArea(f)<2*Math.PI;})};
-    LAND=f2.features.filter(function(f){return d3.geoArea(f)<2*Math.PI;});refreshGuide();
-    maps.forEach(function(m){m.setHi(f2);});
-  }).catch(function(){});
 }).catch(function(){
   var e=document.createElement('div');e.className='err';e.textContent='The country outlines did not load, so only the rings and cities are shown.';
   document.getElementById('worldcard').appendChild(e);
